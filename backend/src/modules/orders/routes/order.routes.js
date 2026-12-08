@@ -1,0 +1,43 @@
+const { Router } = require('express');
+const { z } = require('zod');
+const { OrderStatus } = require('../../../core/constants/roles');
+const { validateRequest } = require('../../../core/middleware/validate.middleware');
+const {
+  paginationQuerySchema,
+  uuidParamSchema,
+} = require('../../../core/validators/common.validator');
+const { orderController } = require('../controllers/order.controller');
+const { updateOrderStatusSchema } = require('../validators/order.validator');
+
+const router = Router();
+
+const listOrdersQuerySchema = paginationQuerySchema.extend({
+  status: z.nativeEnum(OrderStatus).optional(),
+  tableId: z.string().uuid().optional(),
+  dateFilter: z.enum(['today', 'all']).default('all'),
+});
+
+router.get(
+  '/today-summary',
+  (req, res, next) => orderController.getTodaySummary(req, res, next),
+);
+
+router.get(
+  '/',
+  validateRequest({ query: listOrdersQuerySchema }),
+  (req, res, next) => orderController.list(req, res, next),
+);
+
+router.get(
+  '/:id',
+  validateRequest({ params: uuidParamSchema }),
+  (req, res, next) => orderController.getById(req, res, next),
+);
+
+router.patch(
+  '/:id/status',
+  validateRequest({ params: uuidParamSchema, body: updateOrderStatusSchema }),
+  (req, res, next) => orderController.updateStatus(req, res, next),
+);
+
+module.exports = { vendorOrderRoutes: router };

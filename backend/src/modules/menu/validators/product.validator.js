@@ -1,0 +1,62 @@
+const { z } = require('zod');
+const { DietaryType, SpiceLevel } = require('../../../core/constants/roles');
+
+const decimalString = z
+  .string()
+  .regex(/^\d{1,8}(\.\d{1,2})?$/, 'Must be a valid decimal price (e.g. 12.50)');
+
+const variantSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  priceDelta: decimalString.default('0.00'),
+  isDefault: z.boolean().default(false),
+});
+
+const addonSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  price: decimalString.default('0.00'),
+});
+
+const createProductSchema = z.object({
+  categoryId: z.string().uuid('Valid categoryId is required'),
+  name: z.string().trim().min(1).max(150),
+  dietaryType: z.nativeEnum(DietaryType),
+  price: decimalString,
+
+  // Optional rich hotel/restaurant details
+  description: z.string().trim().max(1000).optional().nullable(),
+  spiceLevel: z.nativeEnum(SpiceLevel).optional().nullable(),
+  imageUrl: z.string().trim().url().max(512).optional().nullable(),
+  preparationVideoUrl: z.string().trim().url().max(512).optional().nullable(),
+  ingredients: z.array(z.string().trim().min(1).max(80)).default([]),
+  preparationTimeMins: z.coerce.number().int().min(1).max(240).optional().nullable(),
+  variants: z.array(variantSchema).default([]),
+  addons: z.array(addonSchema).default([]),
+
+  // Visibility toggles (vendor controls what customers see)
+  showIngredients: z.boolean().default(true),
+  showVideo: z.boolean().default(true),
+  showRatings: z.boolean().default(true),
+
+  isAvailable: z.boolean().default(true),
+  isOutOfStock: z.boolean().default(false),
+});
+
+const updateProductSchema = createProductSchema.partial();
+
+const updateAvailabilitySchema = z.object({
+  isAvailable: z.boolean().optional(),
+  isOutOfStock: z.boolean().optional(),
+});
+
+const updateProductVisibilitySchema = z.object({
+  showIngredients: z.boolean().optional(),
+  showVideo: z.boolean().optional(),
+  showRatings: z.boolean().optional(),
+});
+
+module.exports = {
+  createProductSchema,
+  updateProductSchema,
+  updateAvailabilitySchema,
+  updateProductVisibilitySchema,
+};

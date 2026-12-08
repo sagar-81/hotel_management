@@ -1,0 +1,167 @@
+const { Server: SocketIOServer } = require('socket.io');
+const { Op } = require('sequelize');
+const { corsOptions } = require('../config/cors');
+const { logger } = require('../config/logger');
+const {
+  MessageDeliveryStatus,
+  UserRole,
+} = require('../core/constants/roles');
+const { verifyAccessToken } = require('../core/utils/jwt');
+const { SupportMessage } = require('../database/models');
+
+let ioInstance = null;
+
+function initializeSocketIO(server) {
+  const io = new SocketIOServer(server, {
+    cors: corsOptions,
+    path: '/socket.io',
+  });
+
+  io.use((socket, next) => {
+    const token =
+      typeof socket.handshake.auth?.token === 'string'
+        ? socket.handshake.auth.token
+        : undefined;
+
+    if (!token) {
+      next();
+      return;
+    }
+
+    try {
+      const payload = verifyAccessToken(token);
+      socket.data.user = {
+        id: payload.sub,
+        email: payload.email,
+        role: payload.role,
+        hotelId: payload.hotelId ?? null,
+      };
+      next();
+    } catch {
+      next(new Error('Invalid authentication token'));
+    }
+  });
+
+  io.on('connection', (socket) => {
+    const user = socket.data.user;
+
+    if (user?.role === UserRole.ADMIN) {
+      void socket.join('admin:chats');
+      logger.debug({ socketId: socket.id }, 'Admin joined admin:chats room');
+    }
+
+    if (user?.role === UserRole.HOTEL_VENDOR && user.hotelId) {
+      const hotelRoom = `hotel:${user.hotelId}`;
+      void socket.join(hotelRoom);
+      logger.debug({ socketId: socket.id, hotelRoom }, 'Vendor joined hotel room');
+    }
+
+    const joinChatRoom = (ticketId) => {
+      if (typeof ticketId === 'string' && ticketId.trim().length > 0) {
+        const cleanId = ticketId.trim();
+        void socket.join(`support:${cleanId}`);
+        void socket.join(`chat:${cleanId}`);
+      }
+    };
+
+    socket.on('support:join', joinChatRoom);
+    socket.on('chat:join', joinChatRoom);
+
+    socket.on('chat:typing', (data) => {
+      const ticketId =
+        typeof data?.ticketId === 'string' ? data.ticketId.trim() : '';
+      if (!ticketId) return;
+
+      socket.to(`chat:${ticketId}`).emit('chat:typing', {
+        ticketId,
+        senderRole: user?.role ?? UserRole.CUSTOMER,
+        isTyping: Boolean(data?.isTyping),
+      });
+    });
+
+    socket.on('chat:mark_delivered', async (data) => {
+      try {
+        const ticketId =
+          typeof data?.ticketId === 'string' ? data.ticketId.trim() : '';
+        if (!ticketId) return;
+
+        const receiverRole = user?.role ?? UserRole.CUSTOMER;
+        const now = new Date();
+
+        await SupportMessage.update(
+          {
+            deliveryStatus: MessageDeliveryStatus.DELIVERED,
+            deliveredAt: now,
+          },
+          {
+            where: {
+              ticketId,
+              senderRole: { [Op.ne]: receiverRole },
+              deliveryStatus: MessageDeliveryStatus.SENT,
+            },
+          },
+        );
+
+        io.to(`chat:${ticketId}`).emit('chat:status_updated', {
+          ticketId,
+          deliveryStatus: MessageDeliveryStatus.DELIVERED,
+          timestamp: now,
+          updatedByRole: receiverRole,
+        });
+      } catch (err) {
+        logger.error({ err }, 'chat:mark_delivered failed');
+      }
+    });
+
+    socket.on('chat:mark_read', async (data) => {
+      try {
+        const ticketId =
+          typeof data?.ticketId === 'string' ? data.ticketId.trim() : '';
+        if (!ticketId) return;
+
+        const receiverRole = user?.role ?? UserRole.CUSTOMER;
+        const now = new Date();
+
+        await SupportMessage.update(
+          {
+            deliveryStatus: MessageDeliveryStatus.READ,
+            isRead: true,
+            readAt: now,
+          },
+          {
+            where: {
+              ticketId,
+              senderRole: { [Op.ne]: receiverRole },
+              deliveryStatus: { [Op.ne]: MessageDeliveryStatus.READ },
+            },
+          },
+        );
+
+        io.to(`chat:${ticketId}`).emit('chat:status_updated', {
+          ticketId,
+          deliveryStatus: MessageDeliveryStatus.READ,
+          timestamp: now,
+          updatedByRole: receiverRole,
+        });
+      } catch (err) {
+        logger.error({ err }, 'chat:mark_read failed');
+      }
+    });
+
+    socket.on('disconnect', (reason) => {
+      logger.debug({ socketId: socket.id, reason }, 'Socket disconnected');
+    });
+  });
+
+  ioInstance = io;
+  return io;
+}
+
+function getSocketIO() {
+  return ioInstance;
+}
+
+module.exports = {
+  initializeSocketIO,
+  getSocketIO,
+};

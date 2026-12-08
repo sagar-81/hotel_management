@@ -1,0 +1,26 @@
+const { z } = require('zod');
+const { OrderStatus } = require('../../../core/constants/roles');
+
+const updateOrderStatusSchema = z
+  .object({
+    status: z.enum([
+      OrderStatus.ACCEPTED,
+      OrderStatus.REJECTED,
+      OrderStatus.PREPARING,
+      OrderStatus.READY,
+      OrderStatus.SERVED,
+      OrderStatus.PAYMENT_PENDING,
+      OrderStatus.CANCELLED,
+    ]),
+    rejectionReason: z.string().trim().min(3).max(500).optional(),
+  })
+  .refine(
+    (data) =>
+      data.status !== OrderStatus.REJECTED || Boolean(data.rejectionReason),
+    {
+      message: 'rejectionReason is required when rejecting an order',
+      path: ['rejectionReason'],
+    },
+  );
+
+module.exports = { updateOrderStatusSchema };

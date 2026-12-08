@@ -1,0 +1,60 @@
+const { sendSuccess } = require('../../../core/utils/response');
+const { orderService } = require('../services/order.service');
+
+class OrderController {
+  async list(req, res, next) {
+    try {
+      const result = await orderService.listVendorOrders(req.tenantId, req.query);
+      sendSuccess(
+        res,
+        result.items,
+        'Orders retrieved successfully',
+        200,
+        result.meta,
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getById(req, res, next) {
+    try {
+      const order = await orderService.getVendorOrder(
+        req.tenantId,
+        String(req.params.id),
+      );
+      sendSuccess(res, order, 'Order retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getTodaySummary(req, res, next) {
+    try {
+      const summary = await orderService.getTodayOrdersSummary(req.tenantId);
+      sendSuccess(res, summary, "Today's orders summary retrieved successfully");
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateStatus(req, res, next) {
+    try {
+      const updated = await orderService.updateVendorOrderStatus(
+        req.tenantId,
+        String(req.params.id),
+        req.body,
+      );
+      sendSuccess(res, updated, 'Order status updated successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+}
+
+const orderController = new OrderController();
+
+module.exports = {
+  OrderController,
+  orderController,
+};

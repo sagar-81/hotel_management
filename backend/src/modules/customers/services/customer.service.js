@@ -1,0 +1,416 @@
+const crypto = require('crypto');
+const { OrderStatus, UserRole } = require('../../../core/constants/roles');
+const {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} = require('../../../core/errors/AppError');
+const { normalizePhone } = require('../../../core/utils/phone');
+const { buildPaginationMeta } = require('../../../core/utils/response');
+const { Hotel, sequelize, User } = require('../../../database/models');
+const { getSocketIO } = require('../../../realtime/socket');
+const { notificationService } = require('../../notifications/services/notification.service');
+const { customerRepository } = require('../repositories/customer.repository');
+
+function toPublicProductDto(product) {
+  return {
+    id: product.id,
+    categoryId: product.categoryId,
+    name: product.name,
+    description: product.description ?? null,
+    dietaryType: product.dietaryType,
+    spiceLevel: product.spiceLevel ?? null,
+    price: String(product.price),
+    imageUrl: product.imageUrl ?? null,
+    preparationVideoUrl: product.showVideo
+      ? product.preparationVideoUrl ?? null
+      : null,
+    ingredients: product.showIngredients ? product.ingredients || [] : [],
+    showIngredients: Boolean(product.showIngredients),
+    showVideo: Boolean(product.showVideo),
+    showRatings: Boolean(product.showRatings),
+    averageRating: product.showRatings ? String(product.averageRating || '0.00') : null,
+    ratingCount: product.showRatings ? Number(product.ratingCount || 0) : null,
+    isAvailable: product.isAvailable,
+    isOutOfStock: product.isOutOfStock,
+    preparationTimeMins: product.preparationTimeMins ?? null,
+    variants: product.variants || [],
+    addons: product.addons || [],
+  };
+}
+
+function toPublicHotelSummary(hotel) {
+  return {
+    id: hotel.id,
+    name: hotel.name,
+    slug: hotel.slug,
+    currency: hotel.currency,
+    taxRate: String(hotel.taxRate),
+    contactEmail: hotel.email ?? null,
+    contactPhone: hotel.phone ?? null,
+    logoUrl: hotel.logoUrl ?? null,
+    coverImageUrl: hotel.coverImageUrl ?? null,
+    category: hotel.category ?? null,
+  };
+}
+
+function generateOrderNumber() {
+  const datePart = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+  const randPart = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `ORD-${datePart}-${randPart}`;
+}
+
+class CustomerService {
+  constructor(repo = customerRepository) {
+    this.repo = repo;
+  }
+
+  async getPublicMenuByQrToken(publicToken) {
+    const qr = await this.repo.findActiveQrByToken(publicToken);
+    if (!qr || !qr.hotel || !qr.table) {
+      throw new NotFoundError('Invalid or inactive QR code');
+    }
+
+    const menu = await this.repo.findPublicMenuByHotel(qr.hotel.id);
+
+    return {
+      hotel: toPublicHotelSummary(qr.hotel),
+      table: {
+        id: qr.table.id,
+        tableNumber: qr.table.tableNumber,
+        capacity: qr.table.capacity,
+      },
+      categories: menu.categories,
+      products: menu.products.map(toPublicProductDto),
+    };
+  }
+
+  async getPublicMenuByHotelSlug(slug) {
+    const hotel = await this.repo.findActiveHotelBySlug(slug);
+    if (!hotel) {
+      throw new NotFoundError('Hotel not found or unavailable');
+    }
+
+    const menu = await this.repo.findPublicMenuByHotel(hotel.id);
+
+    return {
+      hotel: toPublicHotelSummary(hotel),
+      categories: menu.categories,
+      products: menu.products.map(toPublicProductDto),
+    };
+  }
+
+  async placeOrder(input, authenticatedUser) {
+    const normalizedPhone = normalizePhone(input.customerPhone);
+    const guestName = input.customerName?.trim() || null;
+
+    if (!authenticatedUser) {
+      if (!guestName || !normalizedPhone) {
+        throw new BadRequestError(
+          'customerName and customerPhone are required for guest checkout',
+        );
+      }
+    }
+
+    let hotel = null;
+    let tableId = null;
+    let tableNumber = null;
+
+    if (input.qrToken) {
+      const qr = await this.repo.findActiveQrByToken(input.qrToken);
+      if (!qr || !qr.hotel || !qr.table) {
+        throw new NotFoundError('Invalid or inactive QR code');
+      }
+      hotel = qr.hotel;
+      tableId = qr.table.id;
+      tableNumber = qr.table.tableNumber ?? null;
+    } else if (input.hotelSlug) {
+      hotel = await this.repo.findActiveHotelBySlug(input.hotelSlug);
+      if (!hotel) {
+        throw new NotFoundError('Hotel not found or unavailable');
+      }
+    }
+
+    const created = await sequelize.transaction(async (transaction) => {
+      const productIds = [...new Set(input.items.map((i) => i.productId))];
+      const products = await this.repo.findProductsForOrder(
+        hotel.id,
+        productIds,
+        transaction,
+      );
+
+      const productMap = new Map(products.map((p) => [p.id, p]));
+
+      let subtotalCents = 0;
+      const itemsToInsert = [];
+
+      for (const reqItem of input.items) {
+        const product = productMap.get(reqItem.productId);
+        if (!product) {
+          throw new BadRequestError(
+            `Product ${reqItem.productId} is unavailable or out of stock`,
+          );
+        }
+
+        let unitCents = Math.round(Number(product.price) * 100);
+        let selectedVariant = null;
+
+        if (reqItem.variantName) {
+          const matchedVariant = (product.variants || []).find(
+            (v) => v.name === reqItem.variantName,
+          );
+          if (!matchedVariant) {
+            throw new BadRequestError(
+              `Variant "${reqItem.variantName}" is not valid for ${product.name}`,
+            );
+          }
+          unitCents += Math.round(Number(matchedVariant.priceDelta || 0) * 100);
+          selectedVariant = matchedVariant;
+        }
+
+        const selectedAddons = [];
+        for (const addonName of reqItem.addonNames || []) {
+          const matchedAddon = (product.addons || []).find(
+            (a) => a.name === addonName,
+          );
+          if (!matchedAddon) {
+            throw new BadRequestError(
+              `Addon "${addonName}" is not valid for ${product.name}`,
+            );
+          }
+          unitCents += Math.round(Number(matchedAddon.price || 0) * 100);
+          selectedAddons.push(matchedAddon);
+        }
+
+        const lineTotalCents = unitCents * reqItem.quantity;
+        subtotalCents += lineTotalCents;
+
+        itemsToInsert.push({
+          hotelId: hotel.id,
+          productId: product.id,
+          productName: product.name,
+          unitPrice: (unitCents / 100).toFixed(2),
+          quantity: reqItem.quantity,
+          lineTotal: (lineTotalCents / 100).toFixed(2),
+          selectedVariant,
+          selectedAddons,
+        });
+      }
+
+      const taxRatePercent = Number(hotel.taxRate || 0);
+      const taxCents = Math.round((subtotalCents * taxRatePercent) / 100);
+      const totalCents = subtotalCents + taxCents;
+
+      const orderNumber = generateOrderNumber();
+
+      const result = await this.repo.createOrderWithItems(
+        {
+          hotelId: hotel.id,
+          tableId,
+          customerId:
+            authenticatedUser?.role === UserRole.CUSTOMER
+              ? authenticatedUser.id
+              : null,
+          customerName: guestName,
+          customerPhone: normalizedPhone,
+          orderNumber,
+          status: OrderStatus.PENDING,
+          subtotalAmount: (subtotalCents / 100).toFixed(2),
+          taxAmount: (taxCents / 100).toFixed(2),
+          totalAmount: (totalCents / 100).toFixed(2),
+          notes: input.notes ?? null,
+        },
+        itemsToInsert,
+        transaction,
+      );
+
+      await Hotel.update(
+        { lastActivityAt: new Date() },
+        { where: { id: hotel.id }, transaction },
+      );
+
+      return result;
+    });
+
+    await notificationService.notifyNewOrder({
+      hotelId: hotel.id,
+      orderId: created.order.id,
+      orderNumber: created.order.orderNumber,
+      tableNumber,
+      totalAmount: created.order.totalAmount,
+      itemCount: created.items.length,
+    });
+
+    const io = getSocketIO();
+    if (io) {
+      io.to(`hotel:${hotel.id}`).emit('order:created', {
+        orderId: created.order.id,
+        hotelId: hotel.id,
+        orderNumber: created.order.orderNumber,
+        status: created.order.status,
+        totalAmount: created.order.totalAmount,
+        createdAt: created.order.createdAt,
+      });
+    }
+
+    return {
+      order: created.order,
+      items: created.items,
+    };
+  }
+
+  async trackOrder(orderId, authenticatedUser, orderNumber) {
+    const order = await this.repo.findOrderById(orderId);
+    if (!order) {
+      throw new NotFoundError('Order not found');
+    }
+
+    if (authenticatedUser) {
+      if (
+        authenticatedUser.role === UserRole.CUSTOMER &&
+        order.customerId &&
+        order.customerId !== authenticatedUser.id
+      ) {
+        throw new ForbiddenError('Cannot access another customer order');
+      }
+      if (
+        authenticatedUser.role === UserRole.HOTEL_VENDOR &&
+        order.hotelId !== authenticatedUser.hotelId
+      ) {
+        throw new ForbiddenError('Cross-tenant access denied');
+      }
+      return order;
+    }
+
+    if (!orderNumber || order.orderNumber !== orderNumber) {
+      throw new ForbiddenError(
+        'Valid orderNumber is required to track a guest order',
+      );
+    }
+
+    return order;
+  }
+
+  async rateOrderProduct(orderId, input, authenticatedUser) {
+    const order = await this.repo.findOrderById(orderId);
+    if (!order) {
+      throw new NotFoundError('Order not found');
+    }
+
+    if (authenticatedUser) {
+      if (
+        authenticatedUser.role === UserRole.CUSTOMER &&
+        order.customerId &&
+        order.customerId !== authenticatedUser.id
+      ) {
+        throw new ForbiddenError('Cannot rate items for another customer order');
+      }
+    } else if (!input.orderNumber || order.orderNumber !== input.orderNumber) {
+      throw new ForbiddenError(
+        'Valid orderNumber is required to rate a guest order',
+      );
+    }
+
+    const ratableStatuses = [
+      OrderStatus.SERVED,
+      OrderStatus.PAYMENT_PENDING,
+      OrderStatus.PAID,
+    ];
+    if (!ratableStatuses.includes(order.status)) {
+      throw new BadRequestError(
+        'Products can only be rated after the order has been served or paid',
+      );
+    }
+
+    return sequelize.transaction(async (transaction) => {
+      const orderItem = await this.repo.findOrderItem(
+        order.id,
+        input.productId,
+        transaction,
+      );
+      if (!orderItem) {
+        throw new BadRequestError(
+          'This product was not part of the specified order',
+        );
+      }
+
+      const existing = await this.repo.findExistingRating(
+        order.id,
+        input.productId,
+        transaction,
+      );
+      if (existing) {
+        throw new ConflictError('You have already rated this product for this order');
+      }
+
+      const created = await this.repo.createRating(
+        {
+          hotelId: order.hotelId,
+          productId: input.productId,
+          orderId: order.id,
+          customerId: authenticatedUser?.id ?? order.customerId ?? null,
+          rating: input.rating,
+          review: input.review ?? null,
+          isVisible: true,
+        },
+        transaction,
+      );
+
+      const stats = await this.repo.recomputeProductRatingStats(
+        input.productId,
+        transaction,
+      );
+
+      return { rating: created, productStats: stats };
+    });
+  }
+
+  async getPublicProductRatings(productId) {
+    const product = await this.repo.findPublicProductById(productId);
+    if (!product) {
+      throw new NotFoundError('Product not found');
+    }
+
+    if (!product.showRatings) {
+      return {
+        ratingsHidden: true,
+        averageRating: null,
+        ratingCount: null,
+        items: [],
+      };
+    }
+
+    const items = await this.repo.findVisibleRatingsForProduct(productId);
+    return {
+      ratingsHidden: false,
+      averageRating: String(product.averageRating || '0.00'),
+      ratingCount: Number(product.ratingCount || 0),
+      items,
+    };
+  }
+
+  async getCustomerOrderHistory(customerId, query) {
+    const user = await User.findByPk(customerId);
+    const normalizedPhone = normalizePhone(user?.phone);
+
+    const { rows, count } = await this.repo.findCustomerOrderHistory(
+      customerId,
+      normalizedPhone,
+      { page: query.page, limit: query.limit },
+    );
+
+    return {
+      items: rows,
+      meta: buildPaginationMeta(query.page, query.limit, count),
+    };
+  }
+}
+
+const customerService = new CustomerService();
+
+module.exports = {
+  CustomerService,
+  customerService,
+  toPublicProductDto,
+};

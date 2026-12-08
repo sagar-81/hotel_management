@@ -1,0 +1,148 @@
+const { DataTypes, Model } = require('sequelize');
+const { sequelize } = require('../../config/database');
+const { HotelStatus } = require('../../core/constants/roles');
+
+class Hotel extends Model {}
+
+Hotel.init(
+  {
+    id: {
+      type: DataTypes.UUID,
+      defaultValue: DataTypes.UUIDV4,
+      primaryKey: true,
+    },
+    hotelCode: {
+      type: DataTypes.STRING(32),
+      allowNull: false,
+      unique: true,
+      field: 'hotel_code',
+    },
+    name: {
+      type: DataTypes.STRING(150),
+      allowNull: false,
+    },
+    slug: {
+      type: DataTypes.STRING(160),
+      allowNull: false,
+      unique: true,
+    },
+    ownerName: {
+      type: DataTypes.STRING(150),
+      allowNull: true,
+      field: 'owner_name',
+    },
+    ownerEmail: {
+      type: DataTypes.STRING(255),
+      allowNull: true,
+      field: 'owner_email',
+    },
+    ownerMobile: {
+      type: DataTypes.STRING(30),
+      allowNull: true,
+      field: 'owner_mobile',
+    },
+    email: {
+      type: DataTypes.STRING(255),
+      allowNull: true,
+    },
+    phone: {
+      type: DataTypes.STRING(30),
+      allowNull: true,
+    },
+    address: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    city: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+    },
+    state: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+    },
+    country: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+    },
+    postalCode: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+      field: 'postal_code',
+    },
+    logoUrl: {
+      type: DataTypes.STRING(512),
+      allowNull: true,
+      field: 'logo_url',
+    },
+    coverImageUrl: {
+      type: DataTypes.STRING(512),
+      allowNull: true,
+      field: 'cover_image_url',
+    },
+    category: {
+      type: DataTypes.STRING(80),
+      allowNull: true,
+    },
+    currency: {
+      type: DataTypes.STRING(3),
+      allowNull: false,
+      defaultValue: 'USD',
+    },
+    taxRate: {
+      type: DataTypes.DECIMAL(5, 2),
+      allowNull: false,
+      defaultValue: '0.00',
+      field: 'tax_rate',
+    },
+    termsAndConditions: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      field: 'terms_and_conditions',
+    },
+    privacyPolicy: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      field: 'privacy_policy',
+    },
+    status: {
+      type: DataTypes.ENUM(...Object.values(HotelStatus)),
+      allowNull: false,
+      defaultValue: HotelStatus.ACTIVE,
+    },
+    lastActivityAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      field: 'last_activity_at',
+    },
+    archivedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      field: 'archived_at',
+    },
+    createdAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      field: 'created_at',
+    },
+    updatedAt: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      field: 'updated_at',
+    },
+  },
+  {
+    sequelize,
+    tableName: 'hotels',
+    modelName: 'Hotel',
+    indexes: [
+      { unique: true, fields: ['hotel_code'] },
+      { unique: true, fields: ['slug'] },
+      { fields: ['status'] },
+      { fields: ['last_activity_at'] },
+      { fields: ['archived_at'] },
+    ],
+  },
+);
+
+module.exports = { Hotel };

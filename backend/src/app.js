@@ -1,0 +1,61 @@
+const cors = require('cors');
+const express = require('express');
+const helmet = require('helmet');
+const pinoHttp = require('pino-http');
+const swaggerUi = require('swagger-ui-express');
+const { corsOptions } = require('./config/cors');
+const { env } = require('./config/environment');
+const { logger } = require('./config/logger');
+const { swaggerSpec } = require('./config/swagger');
+const {
+  errorMiddleware,
+  notFoundMiddleware,
+} = require('./core/middleware/error.middleware');
+const { apiRateLimiter } = require('./core/middleware/rateLimit.middleware');
+const { requestIdMiddleware } = require('./core/middleware/requestId.middleware');
+const { apiV1Router } = require('./routes');
+
+function createApp() {
+  const app = express();
+
+  app.set('trust proxy', 1);
+
+  // Security & request context
+  app.use(requestIdMiddleware);
+  app.use(helmet());
+  app.use(cors(corsOptions));
+
+  // Structured HTTP logging
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: (req) => req.requestId ?? '',
+      autoLogging: !env.isTest,
+    }),
+  );
+
+  // Body parsing with strict size limits
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
+  // Global rate limiter
+  app.use(apiRateLimiter);
+
+  // Swagger / OpenAPI documentation
+  app.use('/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+  app.get('/docs.json', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.send(swaggerSpec);
+  });
+
+  // Versioned REST API
+  app.use(env.API_PREFIX, apiV1Router);
+
+  // 404 & centralized error handling
+  app.use(notFoundMiddleware);
+  app.use(errorMiddleware);
+
+  return app;
+}
+
+module.exports = { createApp };
