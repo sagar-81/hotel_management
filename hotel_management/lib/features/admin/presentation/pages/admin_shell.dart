@@ -33,36 +33,42 @@ class AdminShell extends StatelessWidget {
       label: 'Dashboard',
       icon: Icons.dashboard_outlined,
       selectedIcon: Icons.dashboard,
+      svgAsset: 'assets/icons/nav_dashboard.svg',
     ),
     ResponsiveNavDestination(
       route: AppRoutes.adminHotels,
       label: 'Hotels',
       icon: Icons.apartment_outlined,
       selectedIcon: Icons.apartment,
+      svgAsset: 'assets/icons/nav_hotels.svg',
     ),
     ResponsiveNavDestination(
       route: AppRoutes.adminOrders,
       label: 'All Orders',
       icon: Icons.receipt_long_outlined,
       selectedIcon: Icons.receipt_long,
+      svgAsset: 'assets/icons/nav_orders.svg',
     ),
     ResponsiveNavDestination(
       route: AppRoutes.adminPaymentsSubscriptions,
       label: 'Payments & Plans',
       icon: Icons.payments_outlined,
       selectedIcon: Icons.payments,
+      svgAsset: 'assets/icons/nav_payments.svg',
     ),
     ResponsiveNavDestination(
       route: AppRoutes.adminAuditLogs,
       label: 'Audit Logs',
       icon: Icons.history_outlined,
       selectedIcon: Icons.history,
+      svgAsset: 'assets/icons/nav_audit.svg',
     ),
     ResponsiveNavDestination(
       route: AppRoutes.adminSupport,
       label: 'Support & Chat',
       icon: Icons.support_agent_outlined,
       selectedIcon: Icons.support_agent,
+      svgAsset: 'assets/icons/nav_support.svg',
     ),
   ];
 

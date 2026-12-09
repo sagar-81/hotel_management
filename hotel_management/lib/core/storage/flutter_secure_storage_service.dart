@@ -52,6 +52,18 @@ class FlutterSecureStorageService implements SecureStorageService {
     try {
       return await _storage.read(key: key);
     } catch (error, stackTrace) {
+      if (kIsWeb) {
+        // WebCrypto OperationError happens on localhost port changes or stale
+        // browser storage keys; clear the unreadable key and return null.
+        _logger.warning(
+          'Clearing unreadable Web secure storage key ($key): $error',
+          tag: 'Security',
+        );
+        try {
+          await _storage.delete(key: key);
+        } catch (_) {}
+        return null;
+      }
       _logger.error(
         'Failed to read secure storage key: $key',
         error: error,

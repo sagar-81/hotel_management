@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg_nav_orders" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="55%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+    <linearGradient id="gloss_nav_orders" x1="16" y1="4" x2="48" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+    <linearGradient id="rim_nav_orders" x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.22"/>
+    </linearGradient>
+  </defs>
+  <!-- 3D iOS Squircle Base -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg_nav_orders)"/>
+  <!-- Inner 3D Bevel Rim -->
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="url(#rim_nav_orders)" stroke-width="1.5"/>
+  <!-- Top Glossy Highlight -->
+  <path d="M18 4H46C53.732 4 60 10.268 60 18V22C50 28 38 30 32 30C26 30 14 28 4 22V18C4 10.268 10.268 4 18 4Z" fill="url(#gloss_nav_orders)"/>
+  <!-- 3D Foreground Glyph -->
+  <g>
+    <path d="M19 15C19 13.895 19.895 13 21 13H43C44.105 13 45 13.895 45 15V49L40 46L35 49L32 47L29 49L24 46L19 49V15Z" fill="#FFFFFF"/>
+           <rect x="24" y="21" width="16" height="3" rx="1.5" fill="#D97706"/>
+           <rect x="24" y="28" width="16" height="3" rx="1.5" fill="#D97706"/>
+           <rect x="24" y="35" width="10" height="3" rx="1.5" fill="#D97706"/>
+  </g>
+</svg>

@@ -215,6 +215,6 @@ describe('Vendor Operations (Menu, Tables/QR, Orders)', () => {
       search: undefined,
     });
     expect(result.items).toHaveLength(1);
-    expect(result.meta.total).toBe(1);
+    expect(result.meta.totalItems).toBe(1);
   });
 });

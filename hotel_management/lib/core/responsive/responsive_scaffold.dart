@@ -3,7 +3,9 @@ import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/responsive/responsive_breakpoints.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/widgets/app_brand_icon.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 
 class ResponsiveNavDestination {
   const ResponsiveNavDestination({
@@ -11,12 +13,14 @@ class ResponsiveNavDestination {
     required this.label,
     required this.icon,
     this.selectedIcon,
+    this.svgAsset,
   });
 
   final String route;
   final String label;
   final IconData icon;
   final IconData? selectedIcon;
+  final String? svgAsset;
 }
 
 /// Adaptive navigation scaffold:
@@ -139,15 +143,7 @@ class _DesktopScaffold extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            const CircleAvatar(
-                              radius: 18,
-                              backgroundColor: AppColors.primaryContainer,
-                              child: Icon(
-                                Icons.apartment_rounded,
-                                size: 20,
-                                color: AppColors.primary,
-                              ),
-                            ),
+                            const AppBrandIcon(size: 36),
                             const SizedBox(width: AppSpacing.sm),
                             Expanded(
                               child: Text(
@@ -192,11 +188,17 @@ class _DesktopScaffold extends StatelessWidget {
                             selected: selected,
                             selectedTileColor: AppColors.primaryContainer,
                             selectedColor: AppColors.primary,
-                            leading: Icon(
-                              selected
-                                  ? (item.selectedIcon ?? item.icon)
-                                  : item.icon,
-                            ),
+                            leading: item.svgAsset != null
+                                ? AppSvgIcon(
+                                    assetPath: item.svgAsset!,
+                                    size: 28,
+                                    selected: selected,
+                                  )
+                                : Icon(
+                                    selected
+                                        ? (item.selectedIcon ?? item.icon)
+                                        : item.icon,
+                                  ),
                             title: Text(
                               item.label,
                               overflow: TextOverflow.ellipsis,
@@ -280,6 +282,11 @@ class _TabletScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: 52,
+        leading: const Padding(
+          padding: EdgeInsets.only(left: AppSpacing.sm),
+          child: Center(child: AppBrandIcon(size: 30)),
+        ),
         title: Text(title),
         actions: [
           IconButton(
@@ -305,8 +312,20 @@ class _TabletScaffold extends StatelessWidget {
                       destinations: destinations
                           .map(
                             (d) => NavigationRailDestination(
-                              icon: Icon(d.icon),
-                              selectedIcon: Icon(d.selectedIcon ?? d.icon),
+                              icon: d.svgAsset != null
+                                  ? AppSvgIcon(
+                                      assetPath: d.svgAsset!,
+                                      size: 26,
+                                      selected: false,
+                                    )
+                                  : Icon(d.icon),
+                              selectedIcon: d.svgAsset != null
+                                  ? AppSvgIcon(
+                                      assetPath: d.svgAsset!,
+                                      size: 28,
+                                      selected: true,
+                                    )
+                                  : Icon(d.selectedIcon ?? d.icon),
                               label: Text(d.label),
                             ),
                           )
@@ -357,13 +376,22 @@ class _MobileScaffold extends StatelessWidget {
     final bottomIndex = selectedIndex < bottomItems.length ? selectedIndex : 0;
 
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: Row(
+          children: [
+            const AppBrandIcon(size: 28),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(child: Text(title, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+      ),
       drawer: hasDrawer
           ? Drawer(
               child: SafeArea(
                 child: Column(
                   children: [
                     ListTile(
+                      leading: const AppBrandIcon(size: 36),
                       title: Text(
                         userName,
                         style: Theme.of(context).textTheme.titleMedium,
@@ -376,7 +404,13 @@ class _MobileScaffold extends StatelessWidget {
                         children: [
                           for (final item in destinations)
                             ListTile(
-                              leading: Icon(item.icon),
+                              leading: item.svgAsset != null
+                                  ? AppSvgIcon(
+                                      assetPath: item.svgAsset!,
+                                      size: 26,
+                                      selected: item.route == selectedRoute,
+                                    )
+                                  : Icon(item.icon),
                               title: Text(item.label),
                               selected: item.route == selectedRoute,
                               onTap: () {
@@ -409,8 +443,20 @@ class _MobileScaffold extends StatelessWidget {
         destinations: bottomItems
             .map(
               (item) => NavigationDestination(
-                icon: Icon(item.icon),
-                selectedIcon: Icon(item.selectedIcon ?? item.icon),
+                icon: item.svgAsset != null
+                    ? AppSvgIcon(
+                        assetPath: item.svgAsset!,
+                        size: 24,
+                        selected: false,
+                      )
+                    : Icon(item.icon),
+                selectedIcon: item.svgAsset != null
+                    ? AppSvgIcon(
+                        assetPath: item.svgAsset!,
+                        size: 26,
+                        selected: true,
+                      )
+                    : Icon(item.selectedIcon ?? item.icon),
                 label: item.label,
               ),
             )

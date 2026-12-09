@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/widgets/app_brand_icon.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 
 /// Responsive, keyboard-friendly container for authentication forms.
@@ -35,15 +36,7 @@ class AuthFormShell extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const CircleAvatar(
-                    radius: 28,
-                    backgroundColor: AppColors.primaryContainer,
-                    child: Icon(
-                      Icons.apartment_rounded,
-                      size: 30,
-                      color: AppColors.primary,
-                    ),
-                  ),
+                  const AppBrandIcon(size: 64),
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     AppConstants.appName,

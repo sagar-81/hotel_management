@@ -225,16 +225,36 @@ class _CustomerSupportPageState extends State<CustomerSupportPage> {
               label: 'Submit Feedback',
               fullWidth: false,
               onPressed: () async {
-                await _ds.submitCustomerFeedback({
-                  'hotelSlug': widget.hotelSlug,
-                  'category': _feedbackCategory,
-                  'rating': _feedbackRating,
-                  'message': _feedbackCtrl.text.trim(),
-                });
-                _feedbackCtrl.clear();
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Thank you for your feedback!')),
+                final messenger = ScaffoldMessenger.of(context);
+                final message = _feedbackCtrl.text.trim();
+                if (message.isEmpty) {
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Please enter your feedback first.'),
+                    ),
+                  );
+                  return;
+                }
+                try {
+                  await _ds.submitCustomerFeedback({
+                    'hotelSlug': widget.hotelSlug,
+                    'category': _feedbackCategory,
+                    'rating': _feedbackRating,
+                    'message': message,
+                  });
+                  _feedbackCtrl.clear();
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text('Thank you for your feedback!'),
+                    ),
+                  );
+                } catch (e) {
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to submit feedback: $e'),
+                    ),
                   );
                 }
               },
