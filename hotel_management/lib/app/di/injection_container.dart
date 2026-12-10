@@ -115,7 +115,10 @@ Future<void> initDependencies({
       ),
     )
     ..registerLazySingleton<AuthRemoteDataSource>(
-      () => const MockAuthRemoteDataSource(),
+      () => ApiAuthRemoteDataSource(
+        sl<ApiClient>(),
+        sl<AuthStorageService>(),
+      ),
     )
     ..registerLazySingleton<AuthRepository>(
       () => AuthRepositoryImpl(

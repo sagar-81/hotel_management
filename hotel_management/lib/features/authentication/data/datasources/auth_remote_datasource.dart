@@ -1,4 +1,7 @@
 import 'package:hotel_management/core/errors/exceptions.dart';
+import 'package:hotel_management/core/network/api_client.dart';
+import 'package:hotel_management/core/network/api_endpoints.dart';
+import 'package:hotel_management/core/security/auth_storage_service.dart';
 import 'package:hotel_management/features/authentication/data/models/auth_user_model.dart';
 import 'package:hotel_management/shared/enums/user_role.dart';
 
@@ -38,6 +41,106 @@ abstract interface class AuthRemoteDataSource {
   });
 
   Future<void> logout();
+}
+
+/// Real Dio-backed authentication data source connected to the Node.js + MySQL API.
+class ApiAuthRemoteDataSource implements AuthRemoteDataSource {
+  const ApiAuthRemoteDataSource(this._apiClient, this._storageService);
+
+  final ApiClient _apiClient;
+  final AuthStorageService _storageService;
+
+  @override
+  Future<AuthResponseModel> login({
+    required String email,
+    required String password,
+    required UserRole role,
+  }) async {
+    final endpoint = switch (role) {
+      UserRole.superAdmin => ApiEndpoints.adminLogin,
+      UserRole.hotelVendor => ApiEndpoints.vendorLogin,
+      UserRole.customer => ApiEndpoints.login,
+    };
+
+    final response = await _apiClient.post<Map<String, dynamic>>(
+      endpoint,
+      data: {'email': email.trim(), 'password': password},
+    );
+    final data = response.data?['data'] as Map<String, dynamic>? ?? {};
+    final userJson = data['user'] as Map<String, dynamic>? ?? {};
+    final tokens = data['tokens'] as Map<String, dynamic>? ?? {};
+    final accessToken =
+        (tokens['accessToken'] as String?) ??
+        (data['accessToken'] as String?) ??
+        '';
+    final refreshToken =
+        (tokens['refreshToken'] as String?) ??
+        (data['refreshToken'] as String?) ??
+        '';
+
+    if (accessToken.isEmpty || userJson.isEmpty) {
+      throw ServerException(
+        'Invalid authentication response from server.',
+      );
+    }
+
+    return AuthResponseModel(
+      user: AuthUserModel.fromJson(userJson),
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+    );
+  }
+
+  @override
+  Future<AuthResponseModel> registerCustomer({
+    required String fullName,
+    required String email,
+    required String password,
+  }) async {
+    final response = await _apiClient.post<Map<String, dynamic>>(
+      ApiEndpoints.registerCustomer,
+      data: {
+        'fullName': fullName.trim(),
+        'email': email.trim(),
+        'password': password,
+      },
+    );
+    final data = response.data?['data'] as Map<String, dynamic>? ?? {};
+    final userJson = data['user'] as Map<String, dynamic>? ?? {};
+    final tokens = data['tokens'] as Map<String, dynamic>? ?? {};
+    final accessToken = (tokens['accessToken'] as String?) ?? '';
+    final refreshToken = (tokens['refreshToken'] as String?) ?? '';
+
+    return AuthResponseModel(
+      user: AuthUserModel.fromJson(userJson),
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+    );
+  }
+
+  @override
+  Future<void> requestPasswordReset({
+    required String email,
+    required UserRole role,
+  }) async {
+    await _apiClient.post<Map<String, dynamic>>(
+      ApiEndpoints.forgotPassword,
+      data: {'email': email.trim(), 'role': role.value},
+    );
+  }
+
+  @override
+  Future<void> logout() async {
+    try {
+      final refreshToken = await _storageService.getRefreshToken();
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await _apiClient.post<Map<String, dynamic>>(
+          ApiEndpoints.logout,
+          data: {'refreshToken': refreshToken},
+        );
+      }
+    } catch (_) {}
+  }
 }
 
 /// Mock-only data source for local UI/UX development prior to backend integration.
