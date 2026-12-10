@@ -19,22 +19,31 @@ class NotificationService {
     tableNumber,
     totalAmount,
     itemCount,
+    courseLabel,
+    itemsSummary,
+    voiceAnnouncement,
     transaction,
   }) {
     const tableLabel = tableNumber ? `Table ${tableNumber}` : 'Takeaway / Counter';
+    const courseText = courseLabel ? `${courseLabel} Order` : 'New Order';
     const notification = await this.repo.create(
       {
         hotelId,
         recipientRole: UserRole.HOTEL_VENDOR,
         type: NotificationType.NEW_ORDER,
-        title: `New Order ${orderNumber} (${tableLabel})`,
-        body: `${itemCount} item(s) • Total ${totalAmount} • Ready for kitchen acceptance`,
+        title: `${courseText} ${orderNumber} (${tableLabel})`,
+        body:
+          voiceAnnouncement ||
+          `${itemCount} item(s) • Total ${totalAmount} • Ready for kitchen acceptance`,
         metadata: {
           orderId,
           orderNumber,
           tableNumber: tableNumber ?? null,
           totalAmount,
           itemCount,
+          courseLabel: courseLabel ?? 'Lunch',
+          itemsSummary: itemsSummary ?? '',
+          voiceAnnouncement: voiceAnnouncement ?? '',
           soundType: 'kitchen_bell',
         },
         playSound: true,

@@ -6,6 +6,7 @@ const { BadRequestError, NotFoundError } = require('../../../core/errors/AppErro
 const { buildPaginationMeta } = require('../../../core/utils/response');
 const { Hotel, sequelize } = require('../../../database/models');
 const { getSocketIO } = require('../../../realtime/socket');
+const { kotPrinterService } = require('./kot-printer.service');
 const { orderRepository } = require('../repositories/order.repository');
 
 class OrderService {
@@ -20,6 +21,8 @@ class OrderService {
       status: query.status,
       tableId: query.tableId,
       dateFilter: query.dateFilter,
+      startDate: query.startDate,
+      endDate: query.endDate,
       search: query.search,
     });
 
@@ -100,6 +103,90 @@ class OrderService {
     }
 
     return updatedOrder;
+  }
+
+  async getKotPrintData(hotelId, orderId) {
+    const order = await this.repo.findByIdAndHotel(orderId, hotelId);
+    if (!order) {
+      throw new NotFoundError('Order not found');
+    }
+
+    const hotel = await Hotel.findByPk(hotelId, {
+      attributes: ['id', 'name', 'hotelCode', 'currency'],
+    });
+
+    const items = order.items || [];
+    const starters = items.filter((i) => i.mealCourse === 'STARTER');
+    const mainCourses = items.filter((i) => i.mealCourse !== 'STARTER');
+    const tableLabel = order.table?.tableNumber
+      ? `Table ${order.table.tableNumber}`
+      : 'Takeaway';
+
+    const lines = [
+      `==============================`,
+      `${hotel?.name || 'HotelFlow'} - KITCHEN ORDER TICKET`,
+      `Order: #${order.orderNumber}   ${tableLabel}`,
+      `Time : ${new Date(order.createdAt).toLocaleString()}`,
+      `Status: ${order.status} | Paid: ${order.status === OrderStatus.PAID ? 'YES' : 'NO'}`,
+      `------------------------------`,
+    ];
+
+    if (starters.length > 0) {
+      lines.push(`[ STARTERS ]`);
+      for (const s of starters) {
+        lines.push(`  ${s.quantity} x ${s.productName}`);
+      }
+      lines.push(`------------------------------`);
+    }
+
+    if (mainCourses.length > 0) {
+      lines.push(`[ LUNCH / MAIN COURSE ]`);
+      for (const m of mainCourses) {
+        lines.push(`  ${m.quantity} x ${m.productName}`);
+      }
+      lines.push(`------------------------------`);
+    }
+
+    if (order.notes) {
+      lines.push(`Notes: ${order.notes}`);
+      lines.push(`------------------------------`);
+    }
+    lines.push(`Total: ${hotel?.currency || 'INR'} ${order.totalAmount}`);
+    lines.push(`==============================`);
+
+    return {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      hotelName: hotel?.name || 'HotelFlow',
+      tableNumber: order.table?.tableNumber || null,
+      status: order.status,
+      isPaid: order.status === OrderStatus.PAID,
+      customerName: order.customerName || null,
+      customerPhone: order.customerPhone || null,
+      notes: order.notes || null,
+      totalAmount: order.totalAmount,
+      currency: hotel?.currency || 'INR',
+      createdAt: order.createdAt,
+      starters,
+      mainCourses,
+      printableText: lines.join('\n'),
+    };
+  }
+
+  async printKotToKitchen(hotelId, orderId) {
+    const kotData = await this.getKotPrintData(hotelId, orderId);
+    const hotel = await Hotel.findByPk(hotelId, {
+      attributes: ['id', 'kitchenPrinterIp', 'kitchenPrinterPort'],
+    });
+    const printResult = await kotPrinterService.sendToNetworkPrinter({
+      host: hotel?.kitchenPrinterIp,
+      port: hotel?.kitchenPrinterPort || 9100,
+      kotData,
+    });
+    return {
+      ...printResult,
+      kot: kotData,
+    };
   }
 }
 

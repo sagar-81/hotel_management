@@ -84,6 +84,12 @@ const updateHotelSchema = z.object({
     .string()
     .regex(/^\d{1,3}(\.\d{1,2})?$/, 'Tax rate must be a valid decimal')
     .optional(),
+  kitchenPrinterIp: z.string().trim().max(64).optional().nullable(),
+  kitchenPrinterPort: z.coerce.number().int().min(1).max(65535).optional(),
+  autoPrintKot: z.boolean().optional(),
+  upiId: z.string().trim().max(120).optional().nullable(),
+  upiPayeeName: z.string().trim().max(150).optional().nullable(),
+  paymentMode: z.enum(['DIRECT_UPI', 'RAZORPAY']).optional(),
 });
 
 const updateHotelStatusSchema = z.object({

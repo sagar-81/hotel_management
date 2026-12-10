@@ -50,6 +50,24 @@ class AdminRemoteDataSource {
     return AdminHotelItem.fromJson(data);
   }
 
+  Future<Map<String, dynamic>> fetchHotelDetails(String hotelId) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '${ApiEndpoints.adminHotels}/$hotelId',
+    );
+    return response.data?['data'] as Map<String, dynamic>? ?? {};
+  }
+
+  Future<Map<String, dynamic>> updateHotelSettings(
+    String hotelId,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _apiClient.put<Map<String, dynamic>>(
+      '${ApiEndpoints.adminHotels}/$hotelId',
+      data: payload,
+    );
+    return response.data?['data'] as Map<String, dynamic>? ?? {};
+  }
+
   Future<List<SubscriptionPlanItem>> fetchSubscriptionPlans() async {
     final response = await _apiClient.get<Map<String, dynamic>>(
       ApiEndpoints.adminSubscriptionPlans,
@@ -101,6 +119,14 @@ class AdminRemoteDataSource {
     return items.cast<Map<String, dynamic>>();
   }
 
+  Future<Map<String, dynamic>> fetchHotelDashboard(String hotelId) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '${ApiEndpoints.adminHotels}/$hotelId/dashboard',
+    );
+    final data = response.data?['data'] as Map<String, dynamic>? ?? {};
+    return data['stats'] as Map<String, dynamic>? ?? data;
+  }
+
   Future<Map<String, dynamic>> fetchHotelTodayOrderSummary(
     String hotelId,
   ) async {
@@ -114,12 +140,17 @@ class AdminRemoteDataSource {
     String hotelId, {
     String? status,
     String dateFilter = 'all',
+    DateTime? customDate,
   }) async {
     final response = await _apiClient.get<Map<String, dynamic>>(
       '${ApiEndpoints.adminHotels}/$hotelId/orders',
       queryParameters: {
         'limit': 50,
         'dateFilter': dateFilter,
+        if (dateFilter == 'custom' && customDate != null) ...{
+          'startDate': customDate.toIso8601String(),
+          'endDate': customDate.toIso8601String(),
+        },
         if (status != null && status.isNotEmpty) 'status': status,
       },
     );
@@ -141,6 +172,16 @@ class AdminRemoteDataSource {
           'rejectionReason': rejectionReason,
       },
     );
+  }
+
+  Future<Map<String, dynamic>> fetchHotelOrderKot(
+    String hotelId,
+    String orderId,
+  ) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '${ApiEndpoints.adminHotels}/$hotelId/orders/$orderId/kot',
+    );
+    return response.data?['data'] as Map<String, dynamic>? ?? {};
   }
 
   Future<List<Map<String, dynamic>>> fetchHotelTables(String hotelId) async {
@@ -165,10 +206,17 @@ class AdminRemoteDataSource {
   Future<Map<String, dynamic>> fetchHotelTableAnalytics(
     String hotelId, {
     String range = 'today',
+    DateTime? customDate,
   }) async {
     final response = await _apiClient.get<Map<String, dynamic>>(
       '${ApiEndpoints.adminHotels}/$hotelId/tables/analytics',
-      queryParameters: {'range': range},
+      queryParameters: {
+        'range': range,
+        if (range == 'custom' && customDate != null) ...{
+          'startDate': customDate.toIso8601String(),
+          'endDate': customDate.toIso8601String(),
+        },
+      },
     );
     return response.data?['data'] as Map<String, dynamic>? ?? {};
   }

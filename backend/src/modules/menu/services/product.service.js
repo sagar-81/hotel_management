@@ -1,5 +1,6 @@
 const { BadRequestError, NotFoundError } = require('../../../core/errors/AppError');
 const { buildPaginationMeta } = require('../../../core/utils/response');
+const { getSocketIO } = require('../../../realtime/socket');
 const { categoryRepository } = require('../../categories/repositories/category.repository');
 const { productRepository } = require('../repositories/product.repository');
 
@@ -52,7 +53,9 @@ class ProductService {
       showVideo: input.showVideo ?? true,
       showRatings: input.showRatings ?? true,
       isAvailable: input.isAvailable ?? true,
-      isOutOfStock: input.isOutOfStock ?? false,
+      isOutOfStock:
+        input.stockQuantity === 0 ? true : (input.isOutOfStock ?? false),
+      stockQuantity: input.stockQuantity ?? null,
       preparationTimeMins: input.preparationTimeMins ?? null,
       variants: input.variants ?? [],
       addons: input.addons ?? [],
@@ -75,7 +78,32 @@ class ProductService {
       }
     }
 
-    return this.repo.update(product, input);
+    const payload = { ...input };
+    if (payload.stockQuantity !== undefined) {
+      if (payload.stockQuantity === null) {
+        payload.isOutOfStock = false;
+      } else {
+        payload.isOutOfStock = payload.stockQuantity <= 0;
+      }
+    }
+
+    const updated = await this.repo.update(product, payload);
+
+    const io = getSocketIO();
+    if (io) {
+      const stockEvent = {
+        productId: updated.id,
+        hotelId,
+        stockQuantity: updated.stockQuantity ?? null,
+        isOutOfStock: Boolean(updated.isOutOfStock),
+        isAvailable: Boolean(updated.isAvailable),
+      };
+      io.to(`hotel:${hotelId}`).emit('product:stock_updated', stockEvent);
+      io.to(`hotel:${hotelId}:public`).emit('product:stock_updated', stockEvent);
+      io.to('admin:global').emit('product:stock_updated', stockEvent);
+    }
+
+    return updated;
   }
 
   async deleteProduct(hotelId, productId) {

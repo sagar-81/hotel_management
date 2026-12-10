@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { DietaryType, SpiceLevel } = require('../../../core/constants/roles');
+const { DietaryType, MealCourse, SpiceLevel } = require('../../../core/constants/roles');
 
 const decimalString = z
   .string()
@@ -20,6 +20,7 @@ const createProductSchema = z.object({
   categoryId: z.string().uuid('Valid categoryId is required'),
   name: z.string().trim().min(1).max(150),
   dietaryType: z.nativeEnum(DietaryType),
+  mealCourse: z.nativeEnum(MealCourse).default(MealCourse.MAIN_COURSE),
   price: decimalString,
 
   // Optional rich hotel/restaurant details
@@ -39,6 +40,7 @@ const createProductSchema = z.object({
 
   isAvailable: z.boolean().default(true),
   isOutOfStock: z.boolean().default(false),
+  stockQuantity: z.coerce.number().int().min(0).max(10000).optional().nullable(),
 });
 
 const updateProductSchema = createProductSchema.partial();
@@ -46,6 +48,7 @@ const updateProductSchema = createProductSchema.partial();
 const updateAvailabilitySchema = z.object({
   isAvailable: z.boolean().optional(),
   isOutOfStock: z.boolean().optional(),
+  stockQuantity: z.coerce.number().int().min(0).max(10000).optional().nullable(),
 });
 
 const updateProductVisibilitySchema = z.object({

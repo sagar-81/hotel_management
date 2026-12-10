@@ -4,6 +4,7 @@ import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_brand_icon.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/language_switcher.dart';
 
 /// Responsive, keyboard-friendly container for authentication forms.
 class AuthFormShell extends StatelessWidget {
@@ -36,6 +37,11 @@ class AuthFormShell extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: LanguageSwitcher(),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
                   const AppBrandIcon(size: 64),
                   const SizedBox(height: AppSpacing.md),
                   Text(

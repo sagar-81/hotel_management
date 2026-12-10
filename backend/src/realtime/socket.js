@@ -47,7 +47,8 @@ function initializeSocketIO(server) {
 
     if (user?.role === UserRole.ADMIN) {
       void socket.join('admin:chats');
-      logger.debug({ socketId: socket.id }, 'Admin joined admin:chats room');
+      void socket.join('admin:global');
+      logger.debug({ socketId: socket.id }, 'Admin joined admin rooms');
     }
 
     if (user?.role === UserRole.HOTEL_VENDOR && user.hotelId) {
@@ -55,6 +56,13 @@ function initializeSocketIO(server) {
       void socket.join(hotelRoom);
       logger.debug({ socketId: socket.id, hotelRoom }, 'Vendor joined hotel room');
     }
+
+    socket.on('hotel:join', (hotelId) => {
+      if (typeof hotelId === 'string' && hotelId.trim().length > 0) {
+        // Guests only join the public stock room; never private order/KOT rooms.
+        void socket.join(`hotel:${hotelId.trim()}:public`);
+      }
+    });
 
     const joinChatRoom = (ticketId) => {
       if (typeof ticketId === 'string' && ticketId.trim().length > 0) {

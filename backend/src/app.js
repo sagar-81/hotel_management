@@ -19,10 +19,17 @@ function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
 
   // Security & request context
   app.use(requestIdMiddleware);
-  app.use(helmet());
+  app.use(
+    helmet({
+      frameguard: { action: 'deny' },
+      noSniff: true,
+      referrerPolicy: { policy: 'no-referrer' },
+    }),
+  );
   app.use(cors(corsOptions));
 
   // Structured HTTP logging
@@ -41,12 +48,14 @@ function createApp() {
   // Global rate limiter
   app.use(apiRateLimiter);
 
-  // Swagger / OpenAPI documentation
-  app.use('/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
-  app.get('/docs.json', (_req, res) => {
-    res.setHeader('Content-Type', 'application/json');
-    res.send(swaggerSpec);
-  });
+  // Swagger / OpenAPI documentation (disabled in production to prevent API enumeration)
+  if (!env.isProduction) {
+    app.use('/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+    app.get('/docs.json', (_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.send(swaggerSpec);
+    });
+  }
 
   // Versioned REST API
   app.use(env.API_PREFIX, apiV1Router);

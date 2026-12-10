@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hotel_management/core/localization/app_localizations.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
@@ -17,11 +18,13 @@ class LoginPage extends StatefulWidget {
     required this.onNavigateToForgotPassword,
     super.key,
     this.initialRole = UserRole.customer,
+    this.lockRole = false,
   });
 
   final VoidCallback onNavigateToRegister;
   final ValueChanged<UserRole> onNavigateToForgotPassword;
   final UserRole initialRole;
+  final bool lockRole;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -79,11 +82,18 @@ class _LoginPageState extends State<LoginPage> {
       builder: (context, state) {
         final isLoading = state is AuthLoading;
         final isCustomer = _selectedRole == UserRole.customer;
+        final isAdmin = _selectedRole == UserRole.superAdmin;
 
         return AuthFormShell(
-          title: isCustomer ? 'Customer Sign In' : 'Hotel Vendor Sign In',
+          title: isCustomer
+              ? context.tr('customer_sign_in')
+              : isAdmin
+              ? context.tr('admin_sign_in')
+              : context.tr('vendor_sign_in'),
           subtitle: isCustomer
               ? 'Browse hotel menus, order from your table, and track orders.'
+              : isAdmin
+              ? 'Manage all hotels, orders, tables, payments, and subscriptions.'
               : 'Manage your hotel menu, QR tables, orders, and daily sales.',
           footer: isCustomer
               ? Wrap(
@@ -98,7 +108,9 @@ class _LoginPageState extends State<LoginPage> {
                   ],
                 )
               : Text(
-                  'Vendor accounts are provisioned by your hotel administrator.',
+                  isAdmin
+                      ? 'Platform Super Admin access.'
+                      : 'Vendor accounts are provisioned by your hotel administrator.',
                   style: Theme.of(context).textTheme.bodySmall,
                   textAlign: TextAlign.center,
                 ),
@@ -107,33 +119,42 @@ class _LoginPageState extends State<LoginPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SegmentedButton<UserRole>(
-                  segments: const [
-                    ButtonSegment<UserRole>(
-                      value: UserRole.customer,
-                      label: Text('Customer'),
-                      icon: Icon(Icons.person_outline),
-                    ),
-                    ButtonSegment<UserRole>(
-                      value: UserRole.hotelVendor,
-                      label: Text('Hotel Vendor'),
-                      icon: Icon(Icons.storefront_outlined),
-                    ),
-                  ],
-                  selected: {_selectedRole},
-                  onSelectionChanged: isLoading
-                      ? null
-                      : (selection) {
-                          setState(() => _selectedRole = selection.first);
-                        },
-                ),
-                const SizedBox(height: AppSpacing.lg),
+                if (!widget.lockRole) ...[
+                  SegmentedButton<UserRole>(
+                    segments: [
+                      ButtonSegment<UserRole>(
+                        value: UserRole.customer,
+                        label: Text(context.tr('customer')),
+                        icon: const Icon(Icons.person_outline),
+                      ),
+                      ButtonSegment<UserRole>(
+                        value: UserRole.hotelVendor,
+                        label: Text(context.tr('vendor')),
+                        icon: const Icon(Icons.storefront_outlined),
+                      ),
+                      ButtonSegment<UserRole>(
+                        value: UserRole.superAdmin,
+                        label: Text(context.tr('admin')),
+                        icon: const Icon(Icons.admin_panel_settings_outlined),
+                      ),
+                    ],
+                    selected: {_selectedRole},
+                    onSelectionChanged: isLoading
+                        ? null
+                        : (selection) {
+                            setState(() => _selectedRole = selection.first);
+                          },
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                ],
                 AppTextField(
                   label: 'Email',
                   controller: _emailController,
                   hintText: isCustomer
                       ? 'alex@example.com'
-                      : 'manager@grandhotel.com',
+                      : isAdmin
+                      ? 'admin@hotelflow.local'
+                      : 'vendor.grand@hotelflow.local',
                   prefixIcon: Icons.email_outlined,
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,

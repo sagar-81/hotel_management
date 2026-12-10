@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/services/kot_print_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
@@ -205,6 +206,11 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
                         final hotel = order['hotel'] as Map<String, dynamic>?;
                         final table = order['table'] as Map<String, dynamic>?;
                         final status = (order['status'] as String?) ?? 'PENDING';
+                        final isPaid = status == 'PAID';
+                        final hotelId =
+                            (order['hotelId'] as String?) ??
+                            (hotel?['id'] as String?) ??
+                            '';
                         final currency =
                             (hotel?['currency'] as String?) ?? 'INR';
                         final items = order['items'] as List<dynamic>? ?? [];
@@ -229,14 +235,45 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
                               '${items.length} items • $currency ${order['totalAmount'] ?? '0.00'}'
                               '${order['customerName'] != null ? ' • ${order['customerName']}' : ''}',
                             ),
-                            trailing: AppStatusBadge(
-                              label: status,
-                              tone: status == 'PAID' || status == 'SERVED'
-                                  ? AppStatusTone.success
-                                  : status == 'CANCELLED' ||
-                                          status == 'REJECTED'
-                                      ? AppStatusTone.error
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppStatusBadge(
+                                  label: isPaid ? 'PAID' : 'UNPAID',
+                                  tone: isPaid
+                                      ? AppStatusTone.success
                                       : AppStatusTone.warning,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                AppStatusBadge(
+                                  label: status,
+                                  tone: isPaid || status == 'SERVED'
+                                      ? AppStatusTone.success
+                                      : status == 'CANCELLED' ||
+                                              status == 'REJECTED'
+                                          ? AppStatusTone.error
+                                          : AppStatusTone.info,
+                                ),
+                                if (hotelId.isNotEmpty) ...[
+                                  const SizedBox(width: AppSpacing.xs),
+                                  IconButton(
+                                    icon: const Icon(Icons.print_outlined),
+                                    tooltip: 'Print KOT',
+                                    onPressed: () async {
+                                      final kot =
+                                          await _ds.fetchHotelOrderKot(
+                                        hotelId,
+                                        order['id'].toString(),
+                                      );
+                                      if (!context.mounted) return;
+                                      await KotPrintService.showKotPrintDialog(
+                                        context,
+                                        kot,
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                         );

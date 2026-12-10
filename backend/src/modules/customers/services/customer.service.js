@@ -8,9 +8,10 @@ const {
 } = require('../../../core/errors/AppError');
 const { normalizePhone } = require('../../../core/utils/phone');
 const { buildPaginationMeta } = require('../../../core/utils/response');
-const { Hotel, sequelize, User } = require('../../../database/models');
+const { Hotel, Product, sequelize, User } = require('../../../database/models');
 const { getSocketIO } = require('../../../realtime/socket');
 const { notificationService } = require('../../notifications/services/notification.service');
+const { kotPrinterService } = require('../../orders/services/kot-printer.service');
 const { customerRepository } = require('../repositories/customer.repository');
 
 function toPublicProductDto(product) {
@@ -22,6 +23,7 @@ function toPublicProductDto(product) {
     dietaryType: product.dietaryType,
     spiceLevel: product.spiceLevel ?? null,
     price: String(product.price),
+    mealCourse: product.mealCourse || 'MAIN_COURSE',
     imageUrl: product.imageUrl ?? null,
     preparationVideoUrl: product.showVideo
       ? product.preparationVideoUrl ?? null
@@ -34,6 +36,7 @@ function toPublicProductDto(product) {
     ratingCount: product.showRatings ? Number(product.ratingCount || 0) : null,
     isAvailable: product.isAvailable,
     isOutOfStock: product.isOutOfStock,
+    stockQuantity: product.stockQuantity ?? null,
     preparationTimeMins: product.preparationTimeMins ?? null,
     variants: product.variants || [],
     addons: product.addons || [],
@@ -47,11 +50,16 @@ function toPublicHotelSummary(hotel) {
     slug: hotel.slug,
     currency: hotel.currency,
     taxRate: String(hotel.taxRate),
+    ownerName: hotel.ownerName ?? null,
+    ownerMobile: hotel.ownerMobile ?? null,
     contactEmail: hotel.email ?? null,
-    contactPhone: hotel.phone ?? null,
+    contactPhone: hotel.phone ?? hotel.ownerMobile ?? null,
     logoUrl: hotel.logoUrl ?? null,
     coverImageUrl: hotel.coverImageUrl ?? null,
     category: hotel.category ?? null,
+    paymentMode: hotel.paymentMode ?? 'DIRECT_UPI',
+    upiId: hotel.upiId ?? null,
+    upiPayeeName: hotel.upiPayeeName ?? null,
   };
 }
 
@@ -144,6 +152,7 @@ class CustomerService {
 
       let subtotalCents = 0;
       const itemsToInsert = [];
+      const stockUpdates = [];
 
       for (const reqItem of input.items) {
         const product = productMap.get(reqItem.productId);
@@ -151,6 +160,32 @@ class CustomerService {
           throw new BadRequestError(
             `Product ${reqItem.productId} is unavailable or out of stock`,
           );
+        }
+
+        if (
+          product.stockQuantity !== null &&
+          product.stockQuantity !== undefined
+        ) {
+          if (product.stockQuantity < reqItem.quantity) {
+            throw new BadRequestError(
+              `${product.name} has only ${product.stockQuantity} remaining today`,
+            );
+          }
+          const nextStock = product.stockQuantity - reqItem.quantity;
+          const nextOutOfStock = nextStock <= 0;
+          product.stockQuantity = nextStock;
+          product.isOutOfStock = nextOutOfStock;
+          await Product.update(
+            { stockQuantity: nextStock, isOutOfStock: nextOutOfStock },
+            { where: { id: product.id }, transaction },
+          );
+          stockUpdates.push({
+            productId: product.id,
+            hotelId: hotel.id,
+            stockQuantity: nextStock,
+            isOutOfStock: nextOutOfStock,
+            isAvailable: Boolean(product.isAvailable),
+          });
         }
 
         let unitCents = Math.round(Number(product.price) * 100);
@@ -190,6 +225,7 @@ class CustomerService {
           hotelId: hotel.id,
           productId: product.id,
           productName: product.name,
+          mealCourse: product.mealCourse || 'MAIN_COURSE',
           unitPrice: (unitCents / 100).toFixed(2),
           quantity: reqItem.quantity,
           lineTotal: (lineTotalCents / 100).toFixed(2),
@@ -230,8 +266,25 @@ class CustomerService {
         { where: { id: hotel.id }, transaction },
       );
 
-      return result;
+      return {
+        ...result,
+        stockUpdates,
+      };
     });
+
+    const hasStarter = created.items.some((i) => i.mealCourse === 'STARTER');
+    const hasMain = created.items.some((i) => i.mealCourse !== 'STARTER');
+    const courseLabel =
+      hasStarter && hasMain
+        ? 'Starter and Lunch'
+        : hasStarter
+          ? 'Starter'
+          : 'Lunch';
+    const itemsSummary = created.items
+      .map((i) => `${i.quantity} ${i.productName}`)
+      .join(', ');
+    const tableVoice = tableNumber ? `Table ${tableNumber}` : 'Takeaway Counter';
+    const voiceAnnouncement = `You have a new ${courseLabel} order for ${tableVoice}: ${itemsSummary}.`;
 
     await notificationService.notifyNewOrder({
       hotelId: hotel.id,
@@ -240,18 +293,59 @@ class CustomerService {
       tableNumber,
       totalAmount: created.order.totalAmount,
       itemCount: created.items.length,
+      courseLabel,
+      itemsSummary,
+      voiceAnnouncement,
     });
+
+    const kotData = {
+      orderId: created.order.id,
+      orderNumber: created.order.orderNumber,
+      hotelName: hotel.name,
+      tableNumber: tableNumber ?? null,
+      status: created.order.status,
+      isPaid: false,
+      notes: created.order.notes ?? null,
+      totalAmount: created.order.totalAmount,
+      currency: hotel.currency || 'INR',
+      createdAt: created.order.createdAt,
+      starters: created.items.filter((i) => i.mealCourse === 'STARTER'),
+      mainCourses: created.items.filter((i) => i.mealCourse !== 'STARTER'),
+    };
 
     const io = getSocketIO();
     if (io) {
-      io.to(`hotel:${hotel.id}`).emit('order:created', {
+      const orderEventPayload = {
         orderId: created.order.id,
         hotelId: hotel.id,
+        hotelName: hotel.name,
         orderNumber: created.order.orderNumber,
+        tableNumber: tableNumber ?? null,
+        courseLabel,
+        itemsSummary,
+        voiceAnnouncement,
         status: created.order.status,
         totalAmount: created.order.totalAmount,
         createdAt: created.order.createdAt,
-      });
+      };
+      io.to(`hotel:${hotel.id}`).emit('order:created', orderEventPayload);
+      io.to(`hotel:${hotel.id}`).emit('kot:print', kotData);
+      io.to('admin:global').emit('order:created', orderEventPayload);
+      for (const su of created.stockUpdates || []) {
+        io.to(`hotel:${hotel.id}`).emit('product:stock_updated', su);
+        io.to(`hotel:${hotel.id}:public`).emit('product:stock_updated', su);
+        io.to('admin:global').emit('product:stock_updated', su);
+      }
+    }
+
+    if (hotel.autoPrintKot && hotel.kitchenPrinterIp) {
+      kotPrinterService
+        .sendToNetworkPrinter({
+          host: hotel.kitchenPrinterIp,
+          port: hotel.kitchenPrinterPort || 9100,
+          kotData,
+        })
+        .catch(() => {});
     }
 
     return {

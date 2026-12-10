@@ -1,6 +1,9 @@
 const { Op } = require('sequelize');
 const { OrderStatus } = require('../../../core/constants/roles');
-const { startOfDay } = require('../../../core/utils/dateRange');
+const {
+  resolveDateRange,
+  startOfDay,
+} = require('../../../core/utils/dateRange');
 const {
   DiningTable,
   Hotel,
@@ -20,8 +23,13 @@ class OrderRepository {
       where.tableId = options.tableId;
     }
 
-    if (options.dateFilter === 'today') {
-      where.createdAt = { [Op.gte]: startOfDay(new Date()) };
+    if (options.dateFilter && options.dateFilter !== 'all') {
+      const period = resolveDateRange(
+        options.dateFilter,
+        options.startDate,
+        options.endDate,
+      );
+      where.createdAt = { [Op.between]: [period.from, period.to] };
     }
 
     if (options.search) {
@@ -55,8 +63,13 @@ class OrderRepository {
       where.tableId = options.tableId;
     }
 
-    if (options.dateFilter === 'today') {
-      where.createdAt = { [Op.gte]: startOfDay(new Date()) };
+    if (options.dateFilter && options.dateFilter !== 'all') {
+      const period = resolveDateRange(
+        options.dateFilter,
+        options.startDate,
+        options.endDate,
+      );
+      where.createdAt = { [Op.between]: [period.from, period.to] };
     }
 
     if (options.search) {
@@ -91,19 +104,46 @@ class OrderRepository {
   }
 
   async getDashboardStatsByHotel(hotelId) {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    const todayStart = startOfDay(new Date());
+    const yesterdayStart = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
+    const yesterdayEnd = new Date(todayStart.getTime() - 1);
 
     const [
       todayOrders,
+      yesterdayOrders,
+      paidToday,
+      cancelledToday,
       pending,
       accepted,
       preparing,
       ready,
       served,
       todaySalesRaw,
+      yesterdaySalesRaw,
+      totalTables,
+      activeTables,
     ] = await Promise.all([
       Order.count({ where: { hotelId, createdAt: { [Op.gte]: todayStart } } }),
+      Order.count({
+        where: {
+          hotelId,
+          createdAt: { [Op.between]: [yesterdayStart, yesterdayEnd] },
+        },
+      }),
+      Order.count({
+        where: {
+          hotelId,
+          status: OrderStatus.PAID,
+          createdAt: { [Op.gte]: todayStart },
+        },
+      }),
+      Order.count({
+        where: {
+          hotelId,
+          status: { [Op.in]: [OrderStatus.CANCELLED, OrderStatus.REJECTED] },
+          createdAt: { [Op.gte]: todayStart },
+        },
+      }),
       Order.count({ where: { hotelId, status: OrderStatus.PENDING } }),
       Order.count({ where: { hotelId, status: OrderStatus.ACCEPTED } }),
       Order.count({ where: { hotelId, status: OrderStatus.PREPARING } }),
@@ -116,16 +156,31 @@ class OrderRepository {
           createdAt: { [Op.gte]: todayStart },
         },
       }),
+      Order.sum('totalAmount', {
+        where: {
+          hotelId,
+          status: OrderStatus.PAID,
+          createdAt: { [Op.between]: [yesterdayStart, yesterdayEnd] },
+        },
+      }),
+      DiningTable.count({ where: { hotelId } }),
+      DiningTable.count({ where: { hotelId, isActive: true } }),
     ]);
 
     return {
       todayOrders,
+      yesterdayOrders,
+      paidToday,
+      cancelledToday,
       pending,
       accepted,
       preparing,
       ready,
       served,
       todaySales: Number(todaySalesRaw || 0).toFixed(2),
+      yesterdaySales: Number(yesterdaySalesRaw || 0).toFixed(2),
+      totalTables,
+      activeTables,
     };
   }
 

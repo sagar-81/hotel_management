@@ -38,9 +38,30 @@ class AppButton extends StatelessWidget {
     );
 
     final Widget button = switch (variant) {
-      AppButtonVariant.primary => ElevatedButton(
-        onPressed: effectiveOnPressed,
-        child: content,
+      AppButtonVariant.primary => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: effectiveOnPressed != null ? AppColors.primaryGradient : null,
+          color: effectiveOnPressed == null ? AppColors.border : null,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+          boxShadow: effectiveOnPressed != null
+              ? const [
+                  BoxShadow(
+                    color: Color(0x382447FF),
+                    blurRadius: 16,
+                    offset: Offset(0, 6),
+                  ),
+                ]
+              : null,
+        ),
+        child: ElevatedButton(
+          onPressed: effectiveOnPressed,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            shadowColor: Colors.transparent,
+            disabledBackgroundColor: Colors.transparent,
+          ),
+          child: content,
+        ),
       ),
       AppButtonVariant.secondary => OutlinedButton(
         onPressed: effectiveOnPressed,

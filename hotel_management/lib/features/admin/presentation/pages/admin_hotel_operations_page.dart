@@ -28,30 +28,38 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
   bool _isLoading = true;
   String? _error;
 
+  // Dashboard tab state
+  Map<String, dynamic> _dashboardStats = {};
+
   // Orders tab state
   Map<String, dynamic> _todaySummary = {};
   List<Map<String, dynamic>> _orders = [];
   String _orderDateFilter = 'all';
+  DateTime? _orderCustomDate;
   String? _orderStatusFilter;
 
   // Tables & Analytics tab state
   String _analyticsRange = 'today';
+  DateTime? _tableCustomDate;
   Map<String, dynamic> _tableAnalytics = {};
 
   // Payments & Subscription tab state
   List<Map<String, dynamic>> _transactions = [];
   List<SubscriptionPlanItem> _plans = [];
+  String _paymentMode = 'DIRECT_UPI';
+  final _upiIdCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _loadAll();
   }
 
   @override
   void dispose() {
     _tabController.dispose();
+    _upiIdCtrl.dispose();
     super.dispose();
   }
 
@@ -66,19 +74,31 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
         _ds.fetchHotelOrders(
           widget.hotel.id,
           dateFilter: _orderDateFilter,
+          customDate: _orderCustomDate,
           status: _orderStatusFilter,
         ),
-        _ds.fetchHotelTableAnalytics(widget.hotel.id, range: _analyticsRange),
+        _ds.fetchHotelTableAnalytics(
+          widget.hotel.id,
+          range: _analyticsRange,
+          customDate: _tableCustomDate,
+        ),
         _ds.fetchTransactions(hotelId: widget.hotel.id),
         _ds.fetchSubscriptionPlans(),
+        _ds.fetchHotelDetails(widget.hotel.id),
+        _ds.fetchHotelDashboard(widget.hotel.id),
       ]);
       if (!mounted) return;
+      final hotelDetails = results[5] as Map<String, dynamic>;
       setState(() {
         _todaySummary = results[0] as Map<String, dynamic>;
         _orders = results[1] as List<Map<String, dynamic>>;
         _tableAnalytics = results[2] as Map<String, dynamic>;
         _transactions = results[3] as List<Map<String, dynamic>>;
         _plans = results[4] as List<SubscriptionPlanItem>;
+        _dashboardStats = results[6] as Map<String, dynamic>;
+        _paymentMode =
+            (hotelDetails['paymentMode'] as String?) ?? 'DIRECT_UPI';
+        _upiIdCtrl.text = (hotelDetails['upiId'] as String?) ?? '';
         _isLoading = false;
       });
     } catch (e) {
@@ -95,6 +115,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
       final orders = await _ds.fetchHotelOrders(
         widget.hotel.id,
         dateFilter: _orderDateFilter,
+        customDate: _orderCustomDate,
         status: _orderStatusFilter,
       );
       if (!mounted) return;
@@ -109,6 +130,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
       final analytics = await _ds.fetchHotelTableAnalytics(
         widget.hotel.id,
         range: _analyticsRange,
+        customDate: _tableCustomDate,
       );
       if (!mounted) return;
       setState(() => _tableAnalytics = analytics);
@@ -423,7 +445,9 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
         ],
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: true,
           tabs: const [
+            Tab(icon: Icon(Icons.dashboard_outlined), text: 'Dashboard'),
             Tab(icon: Icon(Icons.receipt_long_outlined), text: 'Orders'),
             Tab(
               icon: Icon(Icons.table_restaurant_outlined),
@@ -449,11 +473,102 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
           : TabBarView(
               controller: _tabController,
               children: [
+                _buildDashboardTab(),
                 _buildOrdersTab(),
                 _buildTablesTab(),
                 _buildPaymentsTab(),
               ],
             ),
+    );
+  }
+
+  Widget _buildDashboardTab() {
+    final tables =
+        (_tableAnalytics['tables'] as List<dynamic>? ?? [])
+            .cast<Map<String, dynamic>>();
+    final totalTables = _dashboardStats['totalTables'] ?? tables.length;
+    final activeTables = _dashboardStats['activeTables'] ?? totalTables;
+    final todaySales = (_dashboardStats['todaySales'] ?? '0.00').toString();
+    final yesterdaySales =
+        (_dashboardStats['yesterdaySales'] ?? '0.00').toString();
+    final todayOrders = _dashboardStats['todayOrders'] ?? 0;
+    final yesterdayOrders = _dashboardStats['yesterdayOrders'] ?? 0;
+    final paidToday = _dashboardStats['paidToday'] ?? 0;
+    final cancelledToday = _dashboardStats['cancelledToday'] ?? 0;
+    final pending = _dashboardStats['pending'] ?? 0;
+    final preparing = _dashboardStats['preparing'] ?? 0;
+    final ready = _dashboardStats['ready'] ?? 0;
+    final topTable = _tableAnalytics['topTable'] as Map<String, dynamic>?;
+
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              _MiniKpi(
+                label: 'Total Tables ($activeTables active)',
+                value: '$totalTables',
+                color: AppColors.primary,
+              ),
+              _MiniKpi(
+                label: 'Today Revenue',
+                value: '${widget.hotel.currency} $todaySales',
+                color: AppColors.success,
+              ),
+              _MiniKpi(
+                label: 'Yesterday Revenue',
+                value: '${widget.hotel.currency} $yesterdaySales',
+                color: AppColors.info,
+              ),
+              _MiniKpi(
+                label: 'Today Orders ($paidToday paid)',
+                value: '$todayOrders',
+                color: AppColors.warning,
+              ),
+              _MiniKpi(
+                label: 'Yesterday Orders',
+                value: '$yesterdayOrders',
+                color: AppColors.textSecondary,
+              ),
+              _MiniKpi(
+                label: 'Cancelled Today',
+                value: '$cancelledToday',
+                color: AppColors.error,
+              ),
+              _MiniKpi(
+                label: 'Kitchen (P/Prep/Ready)',
+                value: '$pending / $preparing / $ready',
+                color: AppColors.primaryDark,
+              ),
+            ],
+          ),
+          if (topTable != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            AppCard(
+              backgroundColor: AppColors.primaryContainer,
+              borderColor: AppColors.primary.withValues(alpha: 0.3),
+              child: ListTile(
+                leading: const Icon(
+                  Icons.emoji_events_outlined,
+                  color: AppColors.primary,
+                  size: 30,
+                ),
+                title: Text(
+                  'Top Table: Table ${topTable['tableNumber']}',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                subtitle: Text(
+                  'Orders: ${topTable['totalOrders']} • Earnings: ${widget.hotel.currency} ${topTable['totalEarnings']}',
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -499,20 +614,40 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
             spacing: AppSpacing.xs,
             runSpacing: AppSpacing.xs,
             children: [
-              ChoiceChip(
-                label: const Text('All Time'),
-                selected: _orderDateFilter == 'all',
-                onSelected: (_) {
-                  setState(() => _orderDateFilter = 'all');
-                  _reloadOrders();
-                },
-              ),
-              ChoiceChip(
-                label: const Text('Today Only'),
-                selected: _orderDateFilter == 'today',
-                onSelected: (_) {
-                  setState(() => _orderDateFilter = 'today');
-                  _reloadOrders();
+              for (final df in [
+                ('all', 'All Time'),
+                ('today', 'Today'),
+                ('yesterday', 'Yesterday'),
+                ('tomorrow', 'Tomorrow'),
+              ])
+                ChoiceChip(
+                  label: Text(df.$2),
+                  selected: _orderDateFilter == df.$1,
+                  onSelected: (_) {
+                    setState(() => _orderDateFilter = df.$1);
+                    _reloadOrders();
+                  },
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.calendar_today, size: 16),
+                label: Text(
+                  _orderDateFilter == 'custom' && _orderCustomDate != null
+                      ? '${_orderCustomDate!.day}/${_orderCustomDate!.month}/${_orderCustomDate!.year}'
+                      : 'Pick Date',
+                ),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _orderCustomDate ?? DateTime.now(),
+                    firstDate: DateTime(2024),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (picked == null) return;
+                  setState(() {
+                    _orderDateFilter = 'custom';
+                    _orderCustomDate = picked;
+                  });
+                  await _reloadOrders();
                 },
               ),
               for (final st in [null, 'PENDING', 'PAID', 'CANCELLED', 'REJECTED'])
@@ -587,6 +722,8 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
                   children: [
                     for (final r in [
                       ('today', 'Today'),
+                      ('yesterday', 'Yesterday'),
+                      ('tomorrow', 'Tomorrow'),
                       ('last_7_days', '7 Days'),
                       ('last_30_days', '30 Days'),
                       ('all_time', 'All History'),
@@ -599,6 +736,30 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
                           _reloadAnalytics();
                         },
                       ),
+                    ActionChip(
+                      avatar: const Icon(Icons.calendar_today, size: 16),
+                      label: Text(
+                        _analyticsRange == 'custom' && _tableCustomDate != null
+                            ? '${_tableCustomDate!.day}/${_tableCustomDate!.month}/${_tableCustomDate!.year}'
+                            : 'Pick Date',
+                      ),
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _tableCustomDate ?? DateTime.now(),
+                          firstDate: DateTime(2024),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
+                        );
+                        if (picked == null) return;
+                        setState(() {
+                          _analyticsRange = 'custom';
+                          _tableCustomDate = picked;
+                        });
+                        await _reloadAnalytics();
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -692,6 +853,84 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Payment Gateway Mode (Admin Switch)',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Switch this hotel between 0% Fee Direct UPI and Razorpay Gateway.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                    value: 'DIRECT_UPI',
+                    label: Text('Direct UPI (0% Fee)'),
+                    icon: Icon(Icons.qr_code_2),
+                  ),
+                  ButtonSegment(
+                    value: 'RAZORPAY',
+                    label: Text('Razorpay Gateway'),
+                    icon: Icon(Icons.credit_card),
+                  ),
+                ],
+                selected: {_paymentMode},
+                onSelectionChanged: (selection) async {
+                  final nextMode = selection.first;
+                  setState(() => _paymentMode = nextMode);
+                  try {
+                    await _ds.updateHotelSettings(widget.hotel.id, {
+                      'paymentMode': nextMode,
+                    });
+                    _showSnack('Switched payment mode to $nextMode');
+                  } catch (e) {
+                    _showSnack(e.toString(), isError: true);
+                  }
+                },
+              ),
+              if (_paymentMode == 'DIRECT_UPI') ...[
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _upiIdCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Hotel Merchant UPI ID (e.g. hotel@okicici)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    AppButton(
+                      label: 'Save UPI',
+                      fullWidth: false,
+                      onPressed: () async {
+                        try {
+                          await _ds.updateHotelSettings(widget.hotel.id, {
+                            'upiId': _upiIdCtrl.text.trim().isEmpty
+                                ? null
+                                : _upiIdCtrl.text.trim(),
+                            'paymentMode': 'DIRECT_UPI',
+                          });
+                          _showSnack('Hotel UPI ID saved');
+                        } catch (e) {
+                          _showSnack(e.toString(), isError: true);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

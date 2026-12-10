@@ -6,6 +6,7 @@ import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_brand_icon.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_svg_icon.dart';
+import 'package:hotel_management/core/widgets/language_switcher.dart';
 
 class ResponsiveNavDestination {
   const ResponsiveNavDestination({
@@ -127,10 +128,17 @@ class _DesktopScaffold extends StatelessWidget {
       body: Row(
         children: [
           Container(
-            width: 256,
+            width: 264,
             decoration: const BoxDecoration(
               color: AppColors.surface,
               border: Border(right: BorderSide(color: AppColors.border)),
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x0D1E3A8A),
+                  blurRadius: 20,
+                  offset: Offset(4, 0),
+                ),
+              ],
             ),
             child: SafeArea(
               child: Column(
@@ -177,33 +185,58 @@ class _DesktopScaffold extends StatelessWidget {
                         final selected = item.route == selectedRoute;
                         return Padding(
                           padding: const EdgeInsets.only(
-                            bottom: AppSpacing.xxs,
+                            bottom: AppSpacing.xs,
                           ),
-                          child: ListTile(
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppSpacing.radiusMd,
-                              ),
-                            ),
-                            selected: selected,
-                            selectedTileColor: AppColors.primaryContainer,
-                            selectedColor: AppColors.primary,
-                            leading: item.svgAsset != null
-                                ? AppSvgIcon(
-                                    assetPath: item.svgAsset!,
-                                    size: 28,
-                                    selected: selected,
+                          child: Container(
+                            decoration: selected
+                                ? BoxDecoration(
+                                    gradient: AppColors.primaryGradient,
+                                    borderRadius: BorderRadius.circular(
+                                      AppSpacing.radiusMd,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x2E2447FF),
+                                        blurRadius: 12,
+                                        offset: Offset(0, 4),
+                                      ),
+                                    ],
                                   )
-                                : Icon(
-                                    selected
-                                        ? (item.selectedIcon ?? item.icon)
-                                        : item.icon,
-                                  ),
-                            title: Text(
-                              item.label,
-                              overflow: TextOverflow.ellipsis,
+                                : null,
+                            child: ListTile(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppSpacing.radiusMd,
+                                ),
+                              ),
+                              selected: selected,
+                              selectedTileColor: Colors.transparent,
+                              selectedColor: Colors.white,
+                              leading: item.svgAsset != null
+                                  ? AppSvgIcon(
+                                      assetPath: item.svgAsset!,
+                                      size: 28,
+                                      selected: selected,
+                                    )
+                                  : Icon(
+                                      selected
+                                          ? (item.selectedIcon ?? item.icon)
+                                          : item.icon,
+                                    ),
+                              title: Text(
+                                item.label,
+                                style: TextStyle(
+                                  fontWeight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? Colors.white
+                                      : AppColors.textPrimary,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => onSelectRoute(item.route),
                             ),
-                            onTap: () => onSelectRoute(item.route),
                           ),
                         );
                       },
@@ -249,7 +282,15 @@ class _DesktopScaffold extends StatelessWidget {
           Expanded(
             child: Column(
               children: [
-                AppBar(title: Text(title)),
+                AppBar(
+                  title: Text(title),
+                  actions: const [
+                    Padding(
+                      padding: EdgeInsets.only(right: AppSpacing.md),
+                      child: Center(child: LanguageSwitcher()),
+                    ),
+                  ],
+                ),
                 const Divider(height: 1),
                 Expanded(child: body),
               ],
@@ -289,6 +330,10 @@ class _TabletScaffold extends StatelessWidget {
         ),
         title: Text(title),
         actions: [
+          const Padding(
+            padding: EdgeInsets.only(right: AppSpacing.xs),
+            child: Center(child: LanguageSwitcher()),
+          ),
           IconButton(
             tooltip: 'Sign out',
             onPressed: onLogout,
@@ -384,6 +429,12 @@ class _MobileScaffold extends StatelessWidget {
             Expanded(child: Text(title, overflow: TextOverflow.ellipsis)),
           ],
         ),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: AppSpacing.sm),
+            child: Center(child: LanguageSwitcher()),
+          ),
+        ],
       ),
       drawer: hasDrawer
           ? Drawer(

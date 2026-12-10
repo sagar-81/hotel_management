@@ -105,6 +105,39 @@ Hotel.init(
       allowNull: true,
       field: 'privacy_policy',
     },
+    kitchenPrinterIp: {
+      type: DataTypes.STRING(64),
+      allowNull: true,
+      field: 'kitchen_printer_ip',
+    },
+    kitchenPrinterPort: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 9100,
+      field: 'kitchen_printer_port',
+    },
+    autoPrintKot: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: 'auto_print_kot',
+    },
+    upiId: {
+      type: DataTypes.STRING(120),
+      allowNull: true,
+      field: 'upi_id',
+    },
+    upiPayeeName: {
+      type: DataTypes.STRING(150),
+      allowNull: true,
+      field: 'upi_payee_name',
+    },
+    paymentMode: {
+      type: DataTypes.ENUM('DIRECT_UPI', 'RAZORPAY'),
+      allowNull: false,
+      defaultValue: 'DIRECT_UPI',
+      field: 'payment_mode',
+    },
     status: {
       type: DataTypes.ENUM(...Object.values(HotelStatus)),
       allowNull: false,

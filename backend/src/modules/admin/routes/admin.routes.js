@@ -60,7 +60,11 @@ const listAdminOrdersQuerySchema = paginationQuerySchema.extend({
 const listHotelOrdersQuerySchema = paginationQuerySchema.extend({
   status: z.nativeEnum(OrderStatus).optional(),
   tableId: z.string().uuid().optional(),
-  dateFilter: z.enum(['today', 'all']).default('all'),
+  dateFilter: z
+    .enum(['today', 'yesterday', 'tomorrow', 'custom', 'all'])
+    .default('all'),
+  startDate: z.coerce.date().optional(),
+  endDate: z.coerce.date().optional(),
 });
 
 const hotelOrderParamsSchema = z.object({
@@ -263,6 +267,12 @@ router.patch(
 
 // Platform-wide & Per-Hotel Order, Table & QR Access (Full Admin Access)
 router.get(
+  '/hotels/:id/dashboard',
+  validateRequest({ params: uuidParamSchema }),
+  (req, res, next) => adminController.getHotelDashboard(req, res, next),
+);
+
+router.get(
   '/orders',
   validateRequest({ query: listAdminOrdersQuerySchema }),
   (req, res, next) => adminController.listAllOrders(req, res, next),
@@ -278,6 +288,12 @@ router.get(
   '/hotels/:id/orders',
   validateRequest({ params: uuidParamSchema, query: listHotelOrdersQuerySchema }),
   (req, res, next) => adminController.listHotelOrders(req, res, next),
+);
+
+router.get(
+  '/hotels/:id/orders/:orderId/kot',
+  validateRequest({ params: hotelOrderParamsSchema }),
+  (req, res, next) => adminController.getHotelOrderKot(req, res, next),
 );
 
 router.patch(

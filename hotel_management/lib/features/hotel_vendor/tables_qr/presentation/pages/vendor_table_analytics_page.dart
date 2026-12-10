@@ -22,6 +22,7 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
   ApiClient get _api => sl<ApiClient>();
 
   String _range = 'today';
+  DateTime? _customDate;
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _topTable;
@@ -42,7 +43,13 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
     try {
       final analyticsRes = await _api.get<Map<String, dynamic>>(
         '${ApiEndpoints.vendorTablesQr}/analytics',
-        queryParameters: {'range': _range},
+        queryParameters: {
+          'range': _range,
+          if (_range == 'custom' && _customDate != null) ...{
+            'startDate': _customDate!.toIso8601String(),
+            'endDate': _customDate!.toIso8601String(),
+          },
+        },
       );
       final ordersRes = await _api.get<Map<String, dynamic>>(
         '${ApiEndpoints.vendorOrders}/today-summary',
@@ -179,6 +186,8 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
             children: [
               for (final r in const [
                 ('today', 'Today'),
+                ('yesterday', 'Yesterday'),
+                ('tomorrow', 'Tomorrow'),
                 ('last_7_days', '7 Days'),
                 ('last_30_days', '30 Days'),
                 ('all_time', 'All History'),
@@ -191,6 +200,28 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
                     _load();
                   },
                 ),
+              ActionChip(
+                avatar: const Icon(Icons.calendar_today, size: 16),
+                label: Text(
+                  _range == 'custom' && _customDate != null
+                      ? '${_customDate!.day}/${_customDate!.month}/${_customDate!.year}'
+                      : 'Pick Date',
+                ),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _customDate ?? DateTime.now(),
+                    firstDate: DateTime(2024),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (picked == null) return;
+                  setState(() {
+                    _range = 'custom';
+                    _customDate = picked;
+                  });
+                  await _load();
+                },
+              ),
               const SizedBox(width: AppSpacing.sm),
               AppButton(
                 label: 'Increase Tables',

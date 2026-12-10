@@ -1,6 +1,6 @@
 const { DataTypes, Model } = require('sequelize');
 const { sequelize } = require('../../config/database');
-const { DietaryType, SpiceLevel } = require('../../core/constants/roles');
+const { DietaryType, MealCourse, SpiceLevel } = require('../../core/constants/roles');
 
 class Product extends Model {}
 
@@ -39,6 +39,12 @@ Product.init(
       defaultValue: DietaryType.VEG,
       field: 'dietary_type',
     },
+    mealCourse: {
+      type: DataTypes.ENUM(...Object.values(MealCourse)),
+      allowNull: false,
+      defaultValue: MealCourse.MAIN_COURSE,
+      field: 'meal_course',
+    },
     spiceLevel: {
       type: DataTypes.ENUM(...Object.values(SpiceLevel)),
       allowNull: true,
@@ -47,6 +53,11 @@ Product.init(
     price: {
       type: DataTypes.DECIMAL(10, 2),
       allowNull: false,
+    },
+    stockQuantity: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      field: 'stock_quantity',
     },
     imageUrl: {
       type: DataTypes.STRING(512),

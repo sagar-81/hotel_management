@@ -86,6 +86,11 @@ const DietaryType = Object.freeze({
   VEGAN: 'VEGAN',
 });
 
+const MealCourse = Object.freeze({
+  STARTER: 'STARTER',
+  MAIN_COURSE: 'MAIN_COURSE',
+});
+
 const SpiceLevel = Object.freeze({
   MILD: 'MILD',
   MEDIUM: 'MEDIUM',
@@ -173,7 +178,7 @@ const ALLOWED_ORDER_TRANSITIONS = Object.freeze({
   [OrderStatus.ACCEPTED]: [OrderStatus.PREPARING, OrderStatus.CANCELLED],
   [OrderStatus.PREPARING]: [OrderStatus.READY, OrderStatus.CANCELLED],
   [OrderStatus.READY]: [OrderStatus.SERVED],
-  [OrderStatus.SERVED]: [OrderStatus.PAYMENT_PENDING],
+  [OrderStatus.SERVED]: [OrderStatus.PAYMENT_PENDING, OrderStatus.PAID],
   [OrderStatus.PAYMENT_PENDING]: [OrderStatus.PAID, OrderStatus.CANCELLED],
   [OrderStatus.PAID]: [OrderStatus.REFUND_PENDING],
   [OrderStatus.CANCELLED]: [],
@@ -201,6 +206,7 @@ module.exports = {
   PaymentMethod,
   TransactionType,
   DietaryType,
+  MealCourse,
   SpiceLevel,
   FeedbackCategory,
   SupportTicketStatus,

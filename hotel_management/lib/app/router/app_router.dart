@@ -8,6 +8,7 @@ import 'package:hotel_management/features/authentication/domain/entities/auth_us
 import 'package:hotel_management/features/authentication/presentation/bloc/auth_bloc.dart';
 import 'package:hotel_management/features/authentication/presentation/bloc/auth_event.dart';
 import 'package:hotel_management/features/authentication/presentation/bloc/auth_state.dart';
+import 'package:hotel_management/features/customer/hotel_menu/presentation/pages/hotel_menu_page.dart';
 import 'package:hotel_management/shared/enums/user_role.dart';
 
 typedef AuthPageBuilder =
@@ -122,12 +123,10 @@ class AppRouterDelegate extends RouterDelegate<Uri>
 
     if (AppRoutes.isQrRoute(path)) {
       final qr = QrDeepLinkData.tryParse(_currentUri) ?? _pendingQrData;
-      return _QrLandingPlaceholder(
+      return HotelMenuPage(
         qrData: qr,
-        isAuthenticated: state is AuthAuthenticated,
-        onContinue: () => navigateTo(
-          state is AuthAuthenticated ? AppRoutes.customerMenu : AppRoutes.login,
-        ),
+        isGuestMode: state is! AuthAuthenticated,
+        onNavigate: navigateTo,
       );
     }
 
@@ -292,36 +291,6 @@ class _RolePlaceholderScreen extends StatelessWidget {
         ],
       ),
       body: Center(child: Text(subtitle)),
-    );
-  }
-}
-
-class _QrLandingPlaceholder extends StatelessWidget {
-  const _QrLandingPlaceholder({
-    required this.qrData,
-    required this.isAuthenticated,
-    required this.onContinue,
-  });
-
-  final QrDeepLinkData? qrData;
-  final bool isAuthenticated;
-  final VoidCallback onContinue;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('QR Table Ordering')),
-      body: AppEmptyState(
-        icon: Icons.qr_code_2,
-        title: qrData == null
-            ? 'Invalid QR Code'
-            : 'Table ${qrData!.tableId} • ${qrData!.hotelId}',
-        message: isAuthenticated
-            ? 'Tap below to browse this hotel menu.'
-            : 'Sign in as a customer to start ordering from this table.',
-        actionLabel: isAuthenticated ? 'Open Menu' : 'Sign In to Order',
-        onAction: onContinue,
-      ),
     );
   }
 }

@@ -50,6 +50,30 @@ class OrderController {
       next(error);
     }
   }
+
+  async getKot(req, res, next) {
+    try {
+      const kot = await orderService.getKotPrintData(
+        req.tenantId,
+        String(req.params.id),
+      );
+      sendSuccess(res, kot, 'Kitchen order ticket retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async printKot(req, res, next) {
+    try {
+      const result = await orderService.printKotToKitchen(
+        req.tenantId,
+        String(req.params.id),
+      );
+      sendSuccess(res, result, 'Kitchen print job processed');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 const orderController = new OrderController();

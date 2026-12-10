@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
+import 'package:hotel_management/core/network/api_client.dart';
+import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
@@ -8,11 +10,11 @@ import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
-import 'package:hotel_management/features/hotel_vendor/dashboard/presentation/bloc/vendor_dashboard_cubit.dart';
-import 'package:hotel_management/features/hotel_vendor/dashboard/presentation/bloc/vendor_dashboard_state.dart';
 
-/// Hotel Vendor dashboard overview showing KPIs and module navigation.
-class VendorDashboardPage extends StatelessWidget {
+/// Full-featured Hotel Vendor dashboard showing Table Count, Today & Yesterday
+/// Revenue, Orders by Date (Today / Yesterday / Tomorrow / Custom), and
+/// Table-Wise Earnings Filter.
+class VendorDashboardPage extends StatefulWidget {
   const VendorDashboardPage({
     required this.user,
     required this.onNavigate,
@@ -23,191 +25,492 @@ class VendorDashboardPage extends StatelessWidget {
   final ValueChanged<String> onNavigate;
 
   @override
+  State<VendorDashboardPage> createState() => _VendorDashboardPageState();
+}
+
+class _VendorDashboardPageState extends State<VendorDashboardPage> {
+  final ApiClient _api = sl<ApiClient>();
+
+  bool _isLoading = true;
+  String? _error;
+
+  Map<String, dynamic> _stats = {};
+  List<Map<String, dynamic>> _orders = [];
+  String _orderDateFilter = 'today';
+  DateTime? _orderCustomDate;
+
+  Map<String, dynamic>? _topTable;
+  List<Map<String, dynamic>> _tables = [];
+  String _tableRange = 'today';
+  DateTime? _tableCustomDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAll();
+  }
+
+  Future<void> _loadAll() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait([
+        _api.get<Map<String, dynamic>>(ApiEndpoints.vendorDashboard),
+        _fetchOrders(),
+        _fetchTableAnalytics(),
+      ]);
+      if (!mounted) return;
+      final dashData = results[0].data?['data'] as Map<String, dynamic>? ?? {};
+      final stats = dashData['stats'] as Map<String, dynamic>? ?? dashData;
+      setState(() {
+        _stats = stats;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<dynamic> _fetchOrders() async {
+    final res = await _api.get<Map<String, dynamic>>(
+      ApiEndpoints.vendorOrders,
+      queryParameters: {
+        'limit': 25,
+        'dateFilter': _orderDateFilter,
+        if (_orderDateFilter == 'custom' && _orderCustomDate != null) ...{
+          'startDate': _orderCustomDate!.toIso8601String(),
+          'endDate': _orderCustomDate!.toIso8601String(),
+        },
+      },
+    );
+    final list =
+        (res.data?['data'] as List<dynamic>? ?? [])
+            .cast<Map<String, dynamic>>();
+    if (mounted) setState(() => _orders = list);
+    return res;
+  }
+
+  Future<dynamic> _fetchTableAnalytics() async {
+    final res = await _api.get<Map<String, dynamic>>(
+      '${ApiEndpoints.vendorTablesQr}/analytics',
+      queryParameters: {
+        'range': _tableRange,
+        if (_tableRange == 'custom' && _tableCustomDate != null) ...{
+          'startDate': _tableCustomDate!.toIso8601String(),
+          'endDate': _tableCustomDate!.toIso8601String(),
+        },
+      },
+    );
+    final data = res.data?['data'] as Map<String, dynamic>? ?? {};
+    final tables =
+        (data['tables'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    if (mounted) {
+      setState(() {
+        _topTable = data['topTable'] as Map<String, dynamic>?;
+        _tables = tables;
+      });
+    }
+    return res;
+  }
+
+  Future<void> _pickOrderDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _orderCustomDate ?? DateTime.now(),
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null) return;
+    setState(() {
+      _orderDateFilter = 'custom';
+      _orderCustomDate = picked;
+    });
+    await _fetchOrders();
+  }
+
+  Future<void> _pickTableDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _tableCustomDate ?? DateTime.now(),
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null) return;
+    setState(() {
+      _tableRange = 'custom';
+      _tableCustomDate = picked;
+    });
+    await _fetchTableAnalytics();
+  }
+
+  String _fmtDate(DateTime? d) =>
+      d == null ? 'Pick Date' : '${d.day}/${d.month}/${d.year}';
+
+  @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return BlocBuilder<VendorDashboardCubit, VendorDashboardState>(
-      builder: (context, state) {
-        if (state.status == VendorDashboardStatus.loading ||
-            state.status == VendorDashboardStatus.initial) {
-          return const AppLoadingIndicator(
-            message: 'Loading vendor dashboard...',
-          );
-        }
+    if (_isLoading) {
+      return const AppLoadingIndicator(message: 'Loading vendor dashboard...');
+    }
+    if (_error != null) {
+      return AppErrorState(message: _error!, onRetry: _loadAll);
+    }
 
-        if (state.status == VendorDashboardStatus.error) {
-          return AppErrorState(
-            message: state.errorMessage ?? 'Unable to load dashboard metrics.',
-            onRetry: () => context.read<VendorDashboardCubit>().loadDashboard(),
-          );
-        }
+    final totalTables = _stats['totalTables'] ?? _tables.length;
+    final activeTables = _stats['activeTables'] ?? totalTables;
+    final todaySales = (_stats['todaySales'] ?? '0.00').toString();
+    final yesterdaySales = (_stats['yesterdaySales'] ?? '0.00').toString();
+    final todayOrders = _stats['todayOrders'] ?? 0;
+    final yesterdayOrders = _stats['yesterdayOrders'] ?? 0;
+    final cancelledToday = _stats['cancelledToday'] ?? 0;
+    final paidToday = _stats['paidToday'] ?? 0;
+    final pending = _stats['pending'] ?? 0;
+    final preparing = _stats['preparing'] ?? 0;
+    final ready = _stats['ready'] ?? 0;
 
-        final summary = state.summary;
-        if (summary == null) {
-          return AppEmptyState(
-            title: 'No dashboard metrics yet',
-            message: 'Refresh to load your hotel performance summary.',
-            actionLabel: 'Refresh',
-            onAction: () =>
-                context.read<VendorDashboardCubit>().loadDashboard(),
-          );
-        }
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: AppSpacing.pagePaddingMobile,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Electric-Blue Hero Banner
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.primaryGradient,
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x332447FF),
+                        blurRadius: 24,
+                        offset: Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.md,
+                    runSpacing: AppSpacing.sm,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.user.hotelName ?? 'Hotel Vendor Portal',
+                            style: textTheme.headlineSmall?.copyWith(
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Signed in as ${widget.user.fullName} • $activeTables / $totalTables Tables Active',
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.9),
+                            ),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        onPressed: _loadAll,
+                        icon: const Icon(Icons.refresh, color: Colors.white),
+                        tooltip: 'Refresh Dashboard',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
 
-        return SingleChildScrollView(
-          padding: AppSpacing.pagePaddingMobile,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1200),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppCard(
-                    backgroundColor: AppColors.primaryContainer,
-                    borderColor: AppColors.secondary.withValues(alpha: 0.4),
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.md,
-                      runSpacing: AppSpacing.sm,
+                // KPI Grid: Table Count, Today Revenue, Yesterday Revenue, Orders
+                Text('Overview & Revenue', style: textTheme.titleLarge),
+                const SizedBox(height: AppSpacing.sm),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final cols = constraints.maxWidth >= 960
+                        ? 3
+                        : constraints.maxWidth >= 560
+                        ? 2
+                        : 1;
+                    return GridView.count(
+                      crossAxisCount: cols,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: AppSpacing.md,
+                      crossAxisSpacing: AppSpacing.md,
+                      childAspectRatio: cols == 1 ? 2.8 : 2.1,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              user.hotelName ?? 'Hotel Vendor Portal',
-                              style: textTheme.headlineSmall,
-                            ),
-                            const SizedBox(height: AppSpacing.xxs),
-                            Text(
-                              'Signed in as ${user.fullName}',
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
+                        _KpiCard(
+                          title: 'Total Tables',
+                          value: '$totalTables',
+                          subtitle: '$activeTables active tables',
+                          icon: Icons.table_restaurant_outlined,
+                          color: AppColors.primary,
+                          onTap: () =>
+                              widget.onNavigate(AppRoutes.vendorTablesQr),
                         ),
-                        const AppStatusBadge(
-                          label: 'Demo Metrics',
-                          tone: AppStatusTone.info,
+                        _KpiCard(
+                          title: 'Today Revenue',
+                          value: '₹$todaySales',
+                          subtitle: '$paidToday paid • $cancelledToday cancelled',
+                          icon: Icons.currency_rupee,
+                          color: AppColors.success,
+                          onTap: () =>
+                              widget.onNavigate(AppRoutes.vendorPayments),
+                        ),
+                        _KpiCard(
+                          title: 'Yesterday Revenue',
+                          value: '₹$yesterdaySales',
+                          subtitle: '$yesterdayOrders orders yesterday',
+                          icon: Icons.history,
+                          color: AppColors.info,
+                        ),
+                        _KpiCard(
+                          title: 'Today Orders',
+                          value: '$todayOrders',
+                          subtitle: '$pending pending • $preparing preparing',
+                          icon: Icons.receipt_long_outlined,
+                          color: AppColors.warning,
+                          onTap: () =>
+                              widget.onNavigate(AppRoutes.vendorOrders),
+                        ),
+                        _KpiCard(
+                          title: 'Yesterday Orders',
+                          value: '$yesterdayOrders',
+                          subtitle: 'Completed & historical',
+                          icon: Icons.event_available_outlined,
+                          color: AppColors.textSecondary,
+                        ),
+                        _KpiCard(
+                          title: 'Ready to Serve',
+                          value: '$ready',
+                          subtitle: 'Live kitchen queue',
+                          icon: Icons.kitchen_outlined,
+                          color: AppColors.primaryDark,
+                          onTap: () =>
+                              widget.onNavigate(AppRoutes.vendorOrders),
                         ),
                       ],
+                    );
+                  },
+                ),
+
+                const SizedBox(height: AppSpacing.lg),
+
+                // Orders by Date Filter (Today / Yesterday / Tomorrow / Custom)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Orders by Date', style: textTheme.titleLarge),
+                    TextButton(
+                      onPressed: () =>
+                          widget.onNavigate(AppRoutes.vendorOrders),
+                      child: const Text('Manage All Orders'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final f in [
+                      ('today', 'Today'),
+                      ('yesterday', 'Yesterday'),
+                      ('tomorrow', 'Tomorrow'),
+                      ('all', 'All Orders'),
+                    ])
+                      ChoiceChip(
+                        label: Text(f.$2),
+                        selected: _orderDateFilter == f.$1,
+                        onSelected: (_) {
+                          setState(() => _orderDateFilter = f.$1);
+                          _fetchOrders();
+                        },
+                      ),
+                    ActionChip(
+                      avatar: const Icon(Icons.calendar_today, size: 16),
+                      label: Text(
+                        _orderDateFilter == 'custom'
+                            ? _fmtDate(_orderCustomDate)
+                            : 'Pick Date',
+                      ),
+                      onPressed: _pickOrderDate,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                if (_orders.isEmpty)
+                  const AppCard(
+                    child: Padding(
+                      padding: EdgeInsets.all(AppSpacing.md),
+                      child: Text('No orders found for the selected date.'),
+                    ),
+                  )
+                else
+                  ..._orders.take(6).map((o) {
+                    final status = (o['status'] as String?) ?? 'PENDING';
+                    final isPaid = status == 'PAID';
+                    final table = o['table'] as Map<String, dynamic>?;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                      child: AppCard(
+                        child: ListTile(
+                          title: Text(
+                            'Table ${table?['tableNumber'] ?? '-'} • #${o['orderNumber'] ?? o['id']}',
+                            style: textTheme.titleSmall,
+                          ),
+                          subtitle: Text(
+                            '₹${o['totalAmount'] ?? '0.00'}'
+                            '${o['customerName'] != null ? ' • ${o['customerName']}' : ''}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AppStatusBadge(
+                                label: isPaid ? 'PAID' : 'UNPAID',
+                                tone: isPaid
+                                    ? AppStatusTone.success
+                                    : AppStatusTone.warning,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              AppStatusBadge(
+                                label: status,
+                                tone: isPaid || status == 'SERVED'
+                                    ? AppStatusTone.success
+                                    : AppStatusTone.info,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+
+                const SizedBox(height: AppSpacing.lg),
+
+                // Table-Wise Earnings Filter (Today / Yesterday / Tomorrow / Custom)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Table-Wise Earnings', style: textTheme.titleLarge),
+                    TextButton(
+                      onPressed: () =>
+                          widget.onNavigate(AppRoutes.vendorTableAnalytics),
+                      child: const Text('Full Table Analytics'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    for (final r in [
+                      ('today', 'Today'),
+                      ('yesterday', 'Yesterday'),
+                      ('tomorrow', 'Tomorrow'),
+                      ('last_7_days', '7 Days'),
+                      ('all_time', 'All Time'),
+                    ])
+                      ChoiceChip(
+                        label: Text(r.$2),
+                        selected: _tableRange == r.$1,
+                        onSelected: (_) {
+                          setState(() => _tableRange = r.$1);
+                          _fetchTableAnalytics();
+                        },
+                      ),
+                    ActionChip(
+                      avatar: const Icon(Icons.calendar_today, size: 16),
+                      label: Text(
+                        _tableRange == 'custom'
+                            ? _fmtDate(_tableCustomDate)
+                            : 'Pick Date',
+                      ),
+                      onPressed: _pickTableDate,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                if (_topTable != null) ...[
+                  AppCard(
+                    backgroundColor: AppColors.primaryContainer,
+                    borderColor: AppColors.primary.withValues(alpha: 0.3),
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.emoji_events_outlined,
+                        color: AppColors.primary,
+                        size: 30,
+                      ),
+                      title: Text(
+                        'Top Table: Table ${_topTable!['tableNumber']}',
+                        style: textTheme.titleSmall,
+                      ),
+                      subtitle: Text(
+                        'Orders: ${_topTable!['totalOrders']} • Earnings: ₹${_topTable!['totalEarnings']}',
+                      ),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Text('Today’s Overview', style: textTheme.titleLarge),
                   const SizedBox(height: AppSpacing.sm),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final columns = constraints.maxWidth >= 960
-                          ? 4
-                          : constraints.maxWidth >= 560
-                          ? 2
-                          : 1;
-                      return GridView.count(
-                        crossAxisCount: columns,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing: AppSpacing.md,
-                        crossAxisSpacing: AppSpacing.md,
-                        childAspectRatio: columns == 1 ? 2.8 : 1.75,
-                        children: [
-                          _KpiCard(
-                            title: 'Total Orders',
-                            value: '${summary.totalOrders}',
-                            icon: Icons.receipt_long_outlined,
-                            accentColor: AppColors.primary,
-                            onTap: () => onNavigate(AppRoutes.vendorOrders),
-                          ),
-                          _KpiCard(
-                            title: "Today's Sales",
-                            value: summary.todaysSalesFormatted,
-                            icon: Icons.payments_outlined,
-                            accentColor: AppColors.success,
-                            onTap: () => onNavigate(AppRoutes.vendorPayments),
-                          ),
-                          _KpiCard(
-                            title: 'Pending Orders',
-                            value: '${summary.pendingOrders}',
-                            icon: Icons.hourglass_top_outlined,
-                            accentColor: AppColors.warning,
-                            onTap: () => onNavigate(AppRoutes.vendorOrders),
-                          ),
-                          _KpiCard(
-                            title: 'Completed Orders',
-                            value: '${summary.completedOrders}',
-                            icon: Icons.check_circle_outline,
-                            accentColor: AppColors.info,
-                            onTap: () => onNavigate(AppRoutes.vendorOrders),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Text('Management Modules', style: textTheme.titleLarge),
-                  const SizedBox(height: AppSpacing.sm),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final columns = constraints.maxWidth >= 900
-                          ? 3
-                          : constraints.maxWidth >= 560
-                          ? 2
-                          : 1;
-                      return GridView.count(
-                        crossAxisCount: columns,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing: AppSpacing.md,
-                        crossAxisSpacing: AppSpacing.md,
-                        childAspectRatio: columns == 1 ? 3.0 : 2.1,
-                        children: [
-                          _ModuleTile(
-                            title: 'Menu & Products',
-                            subtitle: 'Dishes, categories & pricing',
-                            icon: Icons.restaurant_menu_outlined,
-                            onTap: () =>
-                                onNavigate(AppRoutes.vendorMenuProducts),
-                          ),
-                          _ModuleTile(
-                            title: 'Tables & QR Codes',
-                            subtitle: 'Table layout & QR deep links',
-                            icon: Icons.qr_code_2_outlined,
-                            onTap: () => onNavigate(AppRoutes.vendorTablesQr),
-                          ),
-                          _ModuleTile(
-                            title: 'Orders Queue',
-                            subtitle: 'Kitchen & room-service tickets',
-                            icon: Icons.kitchen_outlined,
-                            onTap: () => onNavigate(AppRoutes.vendorOrders),
-                          ),
-                          _ModuleTile(
-                            title: 'Payments',
-                            subtitle: 'Settlements & transaction logs',
-                            icon: Icons.account_balance_wallet_outlined,
-                            onTap: () => onNavigate(AppRoutes.vendorPayments),
-                          ),
-                          _ModuleTile(
-                            title: 'Reports',
-                            subtitle: 'Daily revenue & item analytics',
-                            icon: Icons.bar_chart_outlined,
-                            onTap: () => onNavigate(AppRoutes.vendorReports),
-                          ),
-                          _ModuleTile(
-                            title: 'Settings',
-                            subtitle: 'Hotel profile & staff access',
-                            icon: Icons.settings_outlined,
-                            onTap: () => onNavigate(AppRoutes.vendorSettings),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
                 ],
-              ),
+                if (_tables.isEmpty)
+                  const AppCard(
+                    child: Padding(
+                      padding: EdgeInsets.all(AppSpacing.md),
+                      child: Text('No table earnings recorded for this range.'),
+                    ),
+                  )
+                else
+                  ..._tables.map((t) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                      child: AppCard(
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: AppColors.primaryContainer,
+                            child: Text(
+                              '${t['tableNumber'] ?? ''}',
+                              style: const TextStyle(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          title: Text(
+                            'Table ${t['tableNumber']}',
+                            style: textTheme.titleSmall,
+                          ),
+                          subtitle: Text(
+                            'Orders: ${t['totalOrders']} • Paid: ${t['paidOrders']} • Cancelled: ${t['cancelledOrders']}',
+                          ),
+                          trailing: Text(
+                            '₹${t['totalEarnings'] ?? '0.00'}',
+                            style: textTheme.titleMedium?.copyWith(
+                              color: AppColors.success,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+              ],
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -216,21 +519,22 @@ class _KpiCard extends StatelessWidget {
   const _KpiCard({
     required this.title,
     required this.value,
+    required this.subtitle,
     required this.icon,
-    required this.accentColor,
-    required this.onTap,
+    required this.color,
+    this.onTap,
   });
 
   final String title;
   final String value;
+  final String subtitle;
   final IconData icon;
-  final Color accentColor;
-  final VoidCallback onTap;
+  final Color color;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-
     return AppCard(
       onTap: onTap,
       child: Column(
@@ -238,79 +542,36 @@ class _KpiCard extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 20),
+              ),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   title,
-                  style: textTheme.bodySmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+                  style: textTheme.labelLarge?.copyWith(
+                    color: AppColors.textSecondary,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Icon(icon, size: 20, color: accentColor),
             ],
           ),
           Text(
             value,
-            style: textTheme.headlineMedium?.copyWith(color: accentColor),
+            style: textTheme.headlineMedium?.copyWith(color: color),
+          ),
+          Text(
+            subtitle,
+            style: textTheme.bodySmall,
             overflow: TextOverflow.ellipsis,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ModuleTile extends StatelessWidget {
-  const _ModuleTile({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return AppCard(
-      onTap: onTap,
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: AppColors.primaryContainer,
-            child: Icon(icon, size: 20, color: AppColors.primary),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: textTheme.titleSmall,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: AppSpacing.xxs),
-                Text(
-                  subtitle,
-                  style: textTheme.bodySmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const Icon(Icons.chevron_right, color: AppColors.textMuted),
         ],
       ),
     );

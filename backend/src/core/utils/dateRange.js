@@ -22,6 +22,10 @@ function resolveDateRange(range = 'last_30_days', startDate, endDate) {
       const y = new Date(todayStart.getTime() - 24 * 60 * 60 * 1000);
       return { from: y, to: endOfDay(y) };
     }
+    case 'tomorrow': {
+      const t = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
+      return { from: t, to: endOfDay(t) };
+    }
     case 'last_7_days':
       return {
         from: startOfDay(new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000)),

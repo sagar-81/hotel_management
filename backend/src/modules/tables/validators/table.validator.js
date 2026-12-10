@@ -20,6 +20,7 @@ const tableAnalyticsQuerySchema = z.object({
     .enum([
       'today',
       'yesterday',
+      'tomorrow',
       'last_7_days',
       'last_30_days',
       'this_month',

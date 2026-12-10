@@ -1,5 +1,6 @@
 const { DataTypes, Model } = require('sequelize');
 const { sequelize } = require('../../config/database');
+const { MealCourse } = require('../../core/constants/roles');
 
 class OrderItem extends Model {}
 
@@ -35,6 +36,12 @@ OrderItem.init(
       type: DataTypes.STRING(150),
       allowNull: false,
       field: 'product_name',
+    },
+    mealCourse: {
+      type: DataTypes.ENUM(...Object.values(MealCourse)),
+      allowNull: false,
+      defaultValue: MealCourse.MAIN_COURSE,
+      field: 'meal_course',
     },
     unitPrice: {
       type: DataTypes.DECIMAL(10, 2),

@@ -2,6 +2,7 @@ const { sendCreated, sendSuccess } = require('../../../core/utils/response');
 const { auditLogsService } = require('../../audit-logs/services/audit-logs.service');
 const { hotelsService } = require('../../hotels/services/hotels.service');
 const { orderService } = require('../../orders/services/order.service');
+const { orderRepository } = require('../../orders/repositories/order.repository');
 const { tableService } = require('../../tables/services/table.service');
 const { adminService } = require('../services/admin.service');
 
@@ -136,6 +137,17 @@ class AdminController {
     }
   }
 
+  async getHotelDashboard(req, res, next) {
+    try {
+      const stats = await orderRepository.getDashboardStatsByHotel(
+        String(req.params.id),
+      );
+      sendSuccess(res, { stats }, 'Hotel dashboard retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async listAllOrders(req, res, next) {
     try {
       const result = await orderService.listAdminOrders(req.query);
@@ -195,6 +207,18 @@ class AdminController {
         newValue: { hotelId: String(req.params.id), ...req.body },
       });
       sendSuccess(res, order, 'Order status updated successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getHotelOrderKot(req, res, next) {
+    try {
+      const kot = await orderService.getKotPrintData(
+        String(req.params.id),
+        String(req.params.orderId),
+      );
+      sendSuccess(res, kot, 'Kitchen order ticket retrieved successfully');
     } catch (error) {
       next(error);
     }

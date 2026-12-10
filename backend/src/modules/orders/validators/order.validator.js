@@ -10,6 +10,7 @@ const updateOrderStatusSchema = z
       OrderStatus.READY,
       OrderStatus.SERVED,
       OrderStatus.PAYMENT_PENDING,
+      OrderStatus.PAID,
       OrderStatus.CANCELLED,
     ]),
     rejectionReason: z.string().trim().min(3).max(500).optional(),

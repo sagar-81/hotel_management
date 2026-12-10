@@ -14,7 +14,11 @@ const router = Router();
 const listOrdersQuerySchema = paginationQuerySchema.extend({
   status: z.nativeEnum(OrderStatus).optional(),
   tableId: z.string().uuid().optional(),
-  dateFilter: z.enum(['today', 'all']).default('all'),
+  dateFilter: z
+    .enum(['today', 'yesterday', 'tomorrow', 'custom', 'all'])
+    .default('all'),
+  startDate: z.coerce.date().optional(),
+  endDate: z.coerce.date().optional(),
 });
 
 router.get(
@@ -26,6 +30,18 @@ router.get(
   '/',
   validateRequest({ query: listOrdersQuerySchema }),
   (req, res, next) => orderController.list(req, res, next),
+);
+
+router.get(
+  '/:id/kot',
+  validateRequest({ params: uuidParamSchema }),
+  (req, res, next) => orderController.getKot(req, res, next),
+);
+
+router.post(
+  '/:id/print',
+  validateRequest({ params: uuidParamSchema }),
+  (req, res, next) => orderController.printKot(req, res, next),
 );
 
 router.get(

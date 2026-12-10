@@ -1,16 +1,559 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/localization/app_localizations.dart';
+import 'package:hotel_management/core/network/api_client.dart';
+import 'package:hotel_management/core/network/api_endpoints.dart';
+import 'package:hotel_management/core/services/kot_print_service.dart';
+import 'package:hotel_management/core/services/realtime_socket_service.dart';
+import 'package:hotel_management/core/services/voice_alert_service.dart';
+import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/widgets/app_button.dart';
+import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
+import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_text_field.dart';
 
-class VendorOrdersPage extends StatelessWidget {
+/// Kitchen & Vendor Orders page with AI Voice announcements, KOT auto-print,
+/// live status updates, and Paid/Unpaid visibility.
+class VendorOrdersPage extends StatefulWidget {
   const VendorOrdersPage({super.key});
 
   @override
+  State<VendorOrdersPage> createState() => _VendorOrdersPageState();
+}
+
+class _VendorOrdersPageState extends State<VendorOrdersPage> {
+  final ApiClient _api = sl<ApiClient>();
+
+  bool _isLoading = true;
+  String? _error;
+  List<Map<String, dynamic>> _orders = [];
+  String? _statusFilter;
+  String _dateFilter = 'all';
+  DateTime? _customDate;
+
+  bool _aiVoiceEnabled = true;
+  bool _autoPrintKot = true;
+  final Set<String> _announcedOrderIds = {};
+  Timer? _pollTimer;
+  StreamSubscription<Map<String, dynamic>>? _orderSub;
+
+  @override
+  void initState() {
+    super.initState();
+    RealtimeSocketService.connect();
+    _orderSub = RealtimeSocketService.orderCreated.listen((event) async {
+      final id = event['orderId']?.toString();
+      if (id != null && !_announcedOrderIds.contains(id)) {
+        _announcedOrderIds.add(id);
+        final speech = event['voiceAnnouncement']?.toString() ?? '';
+        if (_aiVoiceEnabled && speech.isNotEmpty) {
+          await VoiceAlertService.announceNewOrder(speech);
+        }
+        if (_autoPrintKot && mounted) {
+          await _printKot(id, autoPrint: true);
+        }
+      }
+      if (mounted) _loadOrders(initial: false);
+    });
+    _loadOrders(initial: true);
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _loadOrders(initial: false),
+    );
+  }
+
+  @override
+  void dispose() {
+    _orderSub?.cancel();
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadOrders({required bool initial}) async {
+    if (initial) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        ApiEndpoints.vendorOrders,
+        queryParameters: {
+          'limit': 50,
+          'dateFilter': _dateFilter,
+          if (_dateFilter == 'custom' && _customDate != null) ...{
+            'startDate': _customDate!.toIso8601String(),
+            'endDate': _customDate!.toIso8601String(),
+          },
+          if (_statusFilter != null) 'status': _statusFilter,
+        },
+      );
+      final list =
+          (res.data?['data'] as List<dynamic>? ?? [])
+              .cast<Map<String, dynamic>>();
+
+      if (initial) {
+        for (final o in list) {
+          _announcedOrderIds.add(o['id'].toString());
+        }
+      } else {
+        final newOrders = <Map<String, dynamic>>[];
+        for (final o in list) {
+          final id = o['id'].toString();
+          if (!_announcedOrderIds.contains(id) && o['status'] == 'PENDING') {
+            _announcedOrderIds.add(id);
+            newOrders.add(o);
+          }
+        }
+        // Process oldest-first sequentially so simultaneous Table 1, 2, 3 orders
+        // queue their AI voice announcements and KOT dialogs cleanly.
+        for (final o in newOrders.reversed) {
+          final id = o['id'].toString();
+          final table = o['table'] as Map<String, dynamic>?;
+          final tableNo = table?['tableNumber']?.toString() ?? 'Counter';
+          final items =
+              (o['items'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+          final hasStarter = items.any((i) => i['mealCourse'] == 'STARTER');
+          final hasMain = items.any((i) => i['mealCourse'] != 'STARTER');
+          final course = hasStarter && hasMain
+              ? 'Starter and Lunch'
+              : hasStarter
+              ? 'Starter'
+              : 'Lunch';
+          final summary = items
+              .map((i) => '${i['quantity']} ${i['productName']}')
+              .join(', ');
+          final speech =
+              'You have a new $course order for Table $tableNo: $summary.';
+          if (_aiVoiceEnabled) {
+            await VoiceAlertService.announceNewOrder(speech);
+          }
+          if (_autoPrintKot && mounted) {
+            await _printKot(id, autoPrint: true);
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _orders = list;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (initial) {
+        setState(() {
+          _error = e.toString();
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _updateStatus(String orderId, String nextStatus) async {
+    try {
+      await _api.patch<Map<String, dynamic>>(
+        '${ApiEndpoints.vendorOrders}/$orderId/status',
+        data: {'status': nextStatus},
+      );
+      await _loadOrders(initial: false);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Status update failed: $e')),
+      );
+    }
+  }
+
+  Future<void> _printKot(String orderId, {bool autoPrint = false}) async {
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        '${ApiEndpoints.vendorOrders}/$orderId/kot',
+      );
+      final kotData = res.data?['data'] as Map<String, dynamic>? ?? {};
+      if (!mounted) return;
+      await KotPrintService.showKotPrintDialog(
+        context,
+        kotData,
+        autoPrint: autoPrint,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('KOT error: $e')),
+      );
+    }
+  }
+
+  Future<void> _sendToThermalPrinter(String orderId) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final res = await _api.post<Map<String, dynamic>>(
+        '${ApiEndpoints.vendorOrders}/$orderId/print',
+      );
+      final data = res.data?['data'] as Map<String, dynamic>? ?? {};
+      final printed = data['printed'] == true;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            printed
+                ? 'Printed directly to Kitchen Thermal Printer!'
+                : 'Printer not connected (${data['reason'] ?? 'Check Printer Setup'}).',
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Print failed: $e')));
+    }
+  }
+
+  Future<void> _showPrinterSetupDialog() async {
+    final ipCtrl = TextEditingController();
+    final portCtrl = TextEditingController(text: '9100');
+    final upiCtrl = TextEditingController();
+    final payeeCtrl = TextEditingController();
+    var autoPrint = true;
+    try {
+      final profileRes = await _api.get<Map<String, dynamic>>(
+        ApiEndpoints.vendorProfile,
+      );
+      final hotel = profileRes.data?['data'] as Map<String, dynamic>? ?? {};
+      ipCtrl.text = (hotel['kitchenPrinterIp'] as String?) ?? '';
+      portCtrl.text = (hotel['kitchenPrinterPort'] ?? 9100).toString();
+      upiCtrl.text = (hotel['upiId'] as String?) ?? '';
+      payeeCtrl.text = (hotel['upiPayeeName'] as String?) ?? '';
+      autoPrint = hotel['autoPrintKot'] == true;
+    } catch (_) {}
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Kitchen Printer & 0% Fee UPI Setup'),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppTextField(
+                    controller: ipCtrl,
+                    label: 'Printer IP Address (e.g. 192.168.1.200)',
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: portCtrl,
+                    label: 'ESC/POS Port (default 9100)',
+                    keyboardType: TextInputType.number,
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: upiCtrl,
+                    label: 'Merchant UPI ID (0% Fee, e.g. hotel@okicici)',
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: payeeCtrl,
+                    label: 'UPI Payee / Hotel Name',
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Auto-Print Every Table Order'),
+                    value: autoPrint,
+                    onChanged: (v) => setDialogState(() => autoPrint = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            AppButton(
+              label: 'Save Settings',
+              fullWidth: false,
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                Navigator.of(ctx).pop();
+                await _api.put<Map<String, dynamic>>(
+                  ApiEndpoints.vendorProfile,
+                  data: {
+                    'kitchenPrinterIp': ipCtrl.text.trim().isEmpty
+                        ? null
+                        : ipCtrl.text.trim(),
+                    'kitchenPrinterPort':
+                        int.tryParse(portCtrl.text.trim()) ?? 9100,
+                    'autoPrintKot': autoPrint,
+                    'upiId': upiCtrl.text.trim().isEmpty
+                        ? null
+                        : upiCtrl.text.trim(),
+                    'upiPayeeName': payeeCtrl.text.trim().isEmpty
+                        ? null
+                        : payeeCtrl.text.trim(),
+                  },
+                );
+                messenger.showSnackBar(
+                  const SnackBar(
+                    content: Text('Printer & UPI settings saved!'),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _nextActionStatus(String current) {
+    return switch (current) {
+      'PENDING' => 'ACCEPTED',
+      'ACCEPTED' => 'PREPARING',
+      'PREPARING' => 'READY',
+      'READY' => 'SERVED',
+      'SERVED' => 'PAYMENT_PENDING',
+      _ => null,
+    };
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return const AppEmptyState(
-      icon: Icons.kitchen_outlined,
-      title: 'Vendor Orders',
-      message:
-          'Incoming dine-in and room-service orders with status transitions will appear here.',
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppCard(
+            child: Wrap(
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilterChip(
+                  avatar: const Icon(Icons.record_voice_over_outlined, size: 18),
+                  label: Text(context.tr('ai_voice_alert')),
+                  selected: _aiVoiceEnabled,
+                  onSelected: (v) {
+                    setState(() => _aiVoiceEnabled = v);
+                    VoiceAlertService.voiceEnabled = v;
+                  },
+                ),
+                FilterChip(
+                  avatar: const Icon(Icons.print_outlined, size: 18),
+                  label: Text(context.tr('auto_print_kot')),
+                  selected: _autoPrintKot,
+                  onSelected: (v) => setState(() => _autoPrintKot = v),
+                ),
+                TextButton.icon(
+                  onPressed: () => VoiceAlertService.announceNewOrder(
+                    'You have a new Starter order for Table 5: 2 Paneer Tikka.',
+                  ),
+                  icon: const Icon(Icons.volume_up_outlined),
+                  label: Text(context.tr('test_ai_voice')),
+                ),
+                TextButton.icon(
+                  onPressed: _showPrinterSetupDialog,
+                  icon: const Icon(Icons.settings_ethernet_outlined),
+                  label: Text(context.tr('printer_setup')),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: [
+              for (final df in [
+                ('all', 'All Dates'),
+                ('today', 'Today'),
+                ('yesterday', 'Yesterday'),
+                ('tomorrow', 'Tomorrow'),
+              ])
+                ChoiceChip(
+                  label: Text(df.$2),
+                  selected: _dateFilter == df.$1,
+                  onSelected: (_) {
+                    setState(() => _dateFilter = df.$1);
+                    _loadOrders(initial: true);
+                  },
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.calendar_today, size: 16),
+                label: Text(
+                  _dateFilter == 'custom' && _customDate != null
+                      ? '${_customDate!.day}/${_customDate!.month}/${_customDate!.year}'
+                      : 'Pick Date',
+                ),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _customDate ?? DateTime.now(),
+                    firstDate: DateTime(2024),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (picked == null) return;
+                  setState(() {
+                    _dateFilter = 'custom';
+                    _customDate = picked;
+                  });
+                  await _loadOrders(initial: true);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Wrap(
+            spacing: AppSpacing.xs,
+            children: [
+              for (final st in [
+                null,
+                'PENDING',
+                'PREPARING',
+                'READY',
+                'SERVED',
+                'PAID',
+              ])
+                ChoiceChip(
+                  label: Text(st ?? 'All Orders'),
+                  selected: _statusFilter == st,
+                  onSelected: (_) {
+                    setState(() => _statusFilter = st);
+                    _loadOrders(initial: true);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Expanded(
+            child: _isLoading
+                ? const AppLoadingIndicator(message: 'Loading kitchen orders...')
+                : _error != null
+                ? AppEmptyState(
+                    icon: Icons.error_outline,
+                    title: 'Failed to load orders',
+                    message: _error!,
+                    actionLabel: 'Retry',
+                    onAction: () => _loadOrders(initial: true),
+                  )
+                : _orders.isEmpty
+                ? const AppEmptyState(
+                    icon: Icons.kitchen_outlined,
+                    title: 'No orders yet',
+                    message:
+                        'Incoming Starter & Lunch orders will trigger AI voice & KOT print here.',
+                  )
+                : RefreshIndicator(
+                    onRefresh: () => _loadOrders(initial: true),
+                    child: ListView.separated(
+                      itemCount: _orders.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.sm),
+                      itemBuilder: (context, index) {
+                        final o = _orders[index];
+                        final status = (o['status'] as String?) ?? 'PENDING';
+                        final isPaid = status == 'PAID';
+                        final table = o['table'] as Map<String, dynamic>?;
+                        final nextStatus = _nextActionStatus(status);
+                        return AppCard(
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.xs),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Table ${table?['tableNumber'] ?? '-'} • #${o['orderNumber'] ?? o['id']}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall,
+                                      ),
+                                    ),
+                                    AppStatusBadge(
+                                      label: isPaid ? 'PAID' : 'UNPAID',
+                                      tone: isPaid
+                                          ? AppStatusTone.success
+                                          : AppStatusTone.warning,
+                                    ),
+                                    const SizedBox(width: AppSpacing.xs),
+                                    AppStatusBadge(
+                                      label: status,
+                                      tone: isPaid || status == 'SERVED'
+                                          ? AppStatusTone.success
+                                          : AppStatusTone.info,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Total: ${o['totalAmount'] ?? '0.00'}'
+                                  '${o['customerName'] != null ? ' • ${o['customerName']} (${o['customerPhone'] ?? ''})' : ''}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                Wrap(
+                                  spacing: AppSpacing.xs,
+                                  children: [
+                                    AppButton(
+                                      label: 'Print KOT',
+                                      icon: Icons.print_outlined,
+                                      variant: AppButtonVariant.secondary,
+                                      fullWidth: false,
+                                      onPressed: () =>
+                                          _printKot(o['id'].toString()),
+                                    ),
+                                    AppButton(
+                                      label: 'Direct Thermal Print',
+                                      icon: Icons.receipt_outlined,
+                                      variant: AppButtonVariant.secondary,
+                                      fullWidth: false,
+                                      onPressed: () => _sendToThermalPrinter(
+                                        o['id'].toString(),
+                                      ),
+                                    ),
+                                    if (nextStatus != null)
+                                      AppButton(
+                                        label: 'Mark $nextStatus',
+                                        fullWidth: false,
+                                        onPressed: () => _updateStatus(
+                                          o['id'].toString(),
+                                          nextStatus,
+                                        ),
+                                      ),
+                                    if (!isPaid &&
+                                        (status == 'SERVED' ||
+                                            status == 'PAYMENT_PENDING'))
+                                      AppButton(
+                                        label: 'Mark Paid (UPI/Cash)',
+                                        icon: Icons.check_circle_outline,
+                                        fullWidth: false,
+                                        onPressed: () => _updateStatus(
+                                          o['id'].toString(),
+                                          'PAID',
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
