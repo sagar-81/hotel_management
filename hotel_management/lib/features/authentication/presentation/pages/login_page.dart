@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hotel_management/app/router/app_routes.dart';
 import 'package:hotel_management/core/localization/app_localizations.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
@@ -9,6 +10,7 @@ import 'package:hotel_management/features/authentication/presentation/bloc/auth_
 import 'package:hotel_management/features/authentication/presentation/bloc/auth_event.dart';
 import 'package:hotel_management/features/authentication/presentation/bloc/auth_state.dart';
 import 'package:hotel_management/features/authentication/presentation/widgets/auth_form_shell.dart';
+import 'package:hotel_management/features/customer/home/presentation/pages/qr_scanner_page.dart';
 import 'package:hotel_management/shared/enums/user_role.dart';
 
 /// Unified sign-in page supporting both Customer and Hotel Vendor roles.
@@ -19,12 +21,14 @@ class LoginPage extends StatefulWidget {
     super.key,
     this.initialRole = UserRole.customer,
     this.lockRole = false,
+    this.onScanQrRoute,
   });
 
   final VoidCallback onNavigateToRegister;
   final ValueChanged<UserRole> onNavigateToForgotPassword;
   final UserRole initialRole;
   final bool lockRole;
+  final ValueChanged<String>? onScanQrRoute;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -146,6 +150,51 @@ class _LoginPageState extends State<LoginPage> {
                           },
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                ],
+                if (isCustomer && widget.onScanQrRoute != null) ...[
+                  AppButton(
+                    label: 'Scan Table QR (Order Without Login)',
+                    icon: Icons.qr_code_scanner_rounded,
+                    onPressed: () async {
+                      final scanned = await Navigator.of(context).push<String>(
+                        MaterialPageRoute<String>(
+                          builder: (_) => const QrScannerPage(),
+                        ),
+                      );
+                      if (scanned == null || scanned.trim().isEmpty) return;
+                      final trimmed = scanned.trim();
+                      final uri = Uri.tryParse(trimmed);
+                      String route = '${AppRoutes.qrPrefix}/$trimmed';
+                      if (uri != null) {
+                        if (uri.fragment.isNotEmpty) {
+                          final fragPath = uri.fragment.startsWith('/')
+                              ? uri.fragment
+                              : '/${uri.fragment}';
+                          if (AppRoutes.isQrRoute(fragPath)) {
+                            route = fragPath;
+                          }
+                        } else if (AppRoutes.isQrRoute(uri.path)) {
+                          route = uri.path;
+                        }
+                      }
+                      widget.onScanQrRoute!(route);
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Row(
+                    children: [
+                      const Expanded(child: Divider()),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          'OR sign in for order history',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      const Expanded(child: Divider()),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
                 ],
                 AppTextField(
                   label: 'Email',

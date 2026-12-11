@@ -452,127 +452,240 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                   )
                 : RefreshIndicator(
                     onRefresh: _loadData,
-                    child: ListView.separated(
-                      itemCount: visible.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.sm),
-                      itemBuilder: (context, index) {
-                        final p = visible[index];
-                        final isStarter = p['mealCourse'] == 'STARTER';
-                        final images = (p['images'] as List<dynamic>? ?? [])
-                            .map((e) => e.toString())
-                            .where((e) => e.isNotEmpty)
-                            .toList();
-                        final thumbUrl = images.isNotEmpty
-                            ? images.first
-                            : p['imageUrl']?.toString();
-                        return AppCard(
-                          onTap: () => _openProductEditor(product: p),
-                          child: ListTile(
-                            leading: thumbUrl != null && thumbUrl.isNotEmpty
-                                ? Stack(
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: Image.network(
-                                          thumbUrl,
-                                          width: 52,
-                                          height: 52,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) => Container(
-                                            width: 52,
-                                            height: 52,
-                                            color: Colors.grey.shade200,
-                                            child: const Icon(
-                                              Icons.restaurant_menu,
-                                              size: 22,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final w = constraints.maxWidth;
+                        final cols = w >= 1260
+                            ? 4
+                            : w >= 900
+                            ? 3
+                            : w >= 540
+                            ? 2
+                            : 1;
+                        return GridView.builder(
+                          itemCount: visible.length,
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: cols,
+                            crossAxisSpacing: AppSpacing.md,
+                            mainAxisSpacing: AppSpacing.md,
+                            mainAxisExtent: 312,
+                          ),
+                          itemBuilder: (context, index) {
+                            final p = visible[index];
+                            final isStarter = p['mealCourse'] == 'STARTER';
+                            final isVeg =
+                                p['dietaryType'] == 'VEG' ||
+                                p['dietaryType'] == 'VEGAN';
+                            final images = (p['images'] as List<dynamic>? ?? [])
+                                .map((e) => e.toString())
+                                .where((e) => e.isNotEmpty)
+                                .toList();
+                            final thumbUrl = images.isNotEmpty
+                                ? images.first
+                                : p['imageUrl']?.toString();
+                            return AppCard(
+                              padding: EdgeInsets.zero,
+                              onTap: () => _openProductEditor(product: p),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(
+                                    height: 128,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (thumbUrl != null &&
+                                            thumbUrl.isNotEmpty)
+                                          ClipRRect(
+                                            borderRadius:
+                                                const BorderRadius.vertical(
+                                              top: Radius.circular(14),
+                                            ),
+                                            child: Image.network(
+                                              thumbUrl,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, _, _) =>
+                                                  Container(
+                                                color: Colors.grey.shade100,
+                                                child: const Icon(
+                                                  Icons.restaurant_menu,
+                                                  size: 36,
+                                                  color: Colors.grey,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        else
+                                          Container(
+                                            decoration: BoxDecoration(
+                                              color: isVeg
+                                                  ? Colors.green.shade50
+                                                  : Colors.red.shade50,
+                                              borderRadius:
+                                                  const BorderRadius.vertical(
+                                                top: Radius.circular(14),
+                                              ),
+                                            ),
+                                            child: Icon(
+                                              isStarter
+                                                  ? Icons.tapas_rounded
+                                                  : Icons.dinner_dining_rounded,
+                                              size: 42,
+                                              color: isVeg
+                                                  ? Colors.green
+                                                  : Colors.red,
                                             ),
                                           ),
-                                        ),
-                                      ),
-                                      if (images.length > 1)
                                         Positioned(
-                                          right: 2,
-                                          bottom: 2,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 4,
-                                              vertical: 1,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.black87,
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              '+${images.length - 1}',
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 10,
+                                          top: 8,
+                                          left: 8,
+                                          child: AppStatusBadge(
+                                            label:
+                                                p['dietaryType']?.toString() ??
+                                                    'VEG',
+                                            tone: isVeg
+                                                ? AppStatusTone.success
+                                                : AppStatusTone.error,
+                                          ),
+                                        ),
+                                        if (images.length > 1)
+                                          Positioned(
+                                            right: 8,
+                                            bottom: 8,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black87,
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: Text(
+                                                '+${images.length - 1} photos',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                    ],
-                                  )
-                                : null,
-                            title: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    p['name']?.toString() ?? 'Dish',
-                                    style:
-                                        Theme.of(context).textTheme.titleSmall,
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                AppStatusBadge(
-                                  label: isStarter ? 'Starter' : 'Lunch / Main',
-                                  tone: isStarter
-                                      ? AppStatusTone.warning
-                                      : AppStatusTone.info,
-                                ),
-                              ],
-                            ),
-                            subtitle: Text(
-                              '${p['dietaryType'] ?? 'VEG'} • ₹${p['price'] ?? '0.00'}'
-                              ' • Stock: ${p['stockQuantity'] ?? 'Unlimited'}'
-                              '${p['description'] != null ? ' • ${p['description']}' : ''}',
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: const Icon(Icons.edit_outlined),
-                                  tooltip: 'Edit Dish',
-                                  onPressed: () =>
-                                      _openProductEditor(product: p),
-                                ),
-                                IconButton(
-                                  icon: Icon(
-                                    Icons.delete_outline,
-                                    color: Theme.of(context).colorScheme.error,
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(
+                                        AppSpacing.sm,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  p['name']?.toString() ??
+                                                      'Dish',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .titleSmall
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                              ),
+                                              Text(
+                                                '₹${p['price'] ?? '0.00'}',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .primary,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            p['description']?.toString() ??
+                                                'Stock: ${p['stockQuantity'] ?? 'Unlimited'}',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall,
+                                          ),
+                                          const Spacer(),
+                                          Row(
+                                            children: [
+                                              IconButton(
+                                                icon: const Icon(
+                                                  Icons.edit_outlined,
+                                                  size: 20,
+                                                ),
+                                                tooltip: 'Edit Dish',
+                                                onPressed: () =>
+                                                    _openProductEditor(
+                                                  product: p,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons.delete_outline,
+                                                  size: 20,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .error,
+                                                ),
+                                                tooltip: 'Delete Dish',
+                                                onPressed: () =>
+                                                    _confirmDeleteProduct(p),
+                                              ),
+                                              IconButton(
+                                                icon: const Icon(
+                                                  Icons.inventory_2_outlined,
+                                                  size: 20,
+                                                ),
+                                                tooltip: 'Update Daily Stock',
+                                                onPressed: () =>
+                                                    _showUpdateStockDialog(p),
+                                              ),
+                                              const Spacer(),
+                                              Switch(
+                                                value: p['isAvailable'] != false,
+                                                onChanged: (val) async {
+                                                  await _api.patch<
+                                                      Map<String, dynamic>>(
+                                                    '${ApiEndpoints.vendorMenuProducts}/${p['id']}/availability',
+                                                    data: {'isAvailable': val},
+                                                  );
+                                                  await _loadData();
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                  tooltip: 'Delete Dish',
-                                  onPressed: () => _confirmDeleteProduct(p),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.inventory_2_outlined),
-                                  tooltip: 'Update Daily Stock',
-                                  onPressed: () => _showUpdateStockDialog(p),
-                                ),
-                                Switch(
-                                  value: p['isAvailable'] != false,
-                                  onChanged: (val) async {
-                                    await _api.patch<Map<String, dynamic>>(
-                                      '${ApiEndpoints.vendorMenuProducts}/${p['id']}/availability',
-                                      data: {'isAvailable': val},
-                                    );
-                                    await _loadData();
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
+                                ],
+                              ),
+                            );
+                          },
                         );
                       },
                     ),

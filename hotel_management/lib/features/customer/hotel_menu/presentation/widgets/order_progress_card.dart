@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 
 /// Live order tracking card with a 4-step progress bar and prominent Pay Now CTA.
 class OrderProgressCard extends StatelessWidget {
@@ -38,7 +39,9 @@ class OrderProgressCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = (order['status']?.toString() ?? 'PLACED').toUpperCase();
-    final isPaid = status == 'PAID';
+    final paymentStatus =
+        (order['paymentStatus']?.toString() ?? '').toUpperCase();
+    final isPaid = status == 'PAID' || paymentStatus == 'PAID';
     final isCancelled = status == 'CANCELLED' || status == 'REJECTED';
     final step = _stepIndex(status);
     final items = (order['items'] as List<dynamic>? ?? [])
@@ -105,6 +108,13 @@ class OrderProgressCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    if (extractOrderTimestamp(order) != null) ...[
+                      const SizedBox(height: 6),
+                      OrderDateTimeBadge(
+                        timestamp: extractOrderTimestamp(order),
+                        compact: true,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -183,6 +193,53 @@ class OrderProgressCard extends StatelessWidget {
                 ),
               ),
             ),
+            const Divider(height: 12),
+            _BillLine(
+              label: 'Item Subtotal',
+              value: '₹${order['subtotalAmount'] ?? total}',
+            ),
+            if ((double.tryParse(order['discountAmount']?.toString() ?? '0') ?? 0) > 0)
+              _BillLine(
+                label: 'Coupon (${order['couponCode'] ?? 'DISCOUNT'})',
+                value: '- ₹${order['discountAmount']}',
+                valueColor: AppColors.success,
+              ),
+            if ((double.tryParse(order['taxAmount']?.toString() ?? '0') ?? 0) > 0) ...[
+              _BillLine(
+                label: 'CGST',
+                value:
+                    '₹${((double.tryParse(order['taxAmount']?.toString() ?? '0') ?? 0) / 2).toStringAsFixed(2)}',
+              ),
+              _BillLine(
+                label: 'SGST',
+                value:
+                    '₹${((double.tryParse(order['taxAmount']?.toString() ?? '0') ?? 0) / 2).toStringAsFixed(2)}',
+              ),
+            ],
+            if ((double.tryParse(order['platformFeeAmount']?.toString() ?? '0') ?? 0) > 0)
+              _BillLine(
+                label: 'Platform Fee',
+                value: '₹${order['platformFeeAmount']}',
+              ),
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Grand Total',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  '₹$total',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ],
+            ),
           ],
           if (!isPaid && !isCancelled) ...[
             const SizedBox(height: AppSpacing.md),
@@ -206,6 +263,43 @@ class OrderProgressCard extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BillLine extends StatelessWidget {
+  const _BillLine({
+    required this.label,
+    required this.value,
+    this.valueColor,
+  });
+
+  final String label;
+  final String value;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          Text(
+            value,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: valueColor,
+            ),
+          ),
         ],
       ),
     );

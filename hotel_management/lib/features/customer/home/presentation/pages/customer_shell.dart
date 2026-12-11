@@ -31,31 +31,10 @@ class CustomerShell extends StatelessWidget {
   static const List<ResponsiveNavDestination> _destinations = [
     ResponsiveNavDestination(
       route: AppRoutes.customerHome,
-      label: 'Home',
-      icon: Icons.home_outlined,
-      selectedIcon: Icons.home,
+      label: 'Scan',
+      icon: Icons.qr_code_scanner_outlined,
+      selectedIcon: Icons.qr_code_scanner_rounded,
       svgAsset: 'assets/icons/nav_home.svg',
-    ),
-    ResponsiveNavDestination(
-      route: AppRoutes.customerMenu,
-      label: 'Menu',
-      icon: Icons.restaurant_menu_outlined,
-      selectedIcon: Icons.restaurant_menu,
-      svgAsset: 'assets/icons/nav_menu.svg',
-    ),
-    ResponsiveNavDestination(
-      route: AppRoutes.customerCart,
-      label: 'Cart',
-      icon: Icons.shopping_cart_outlined,
-      selectedIcon: Icons.shopping_cart,
-      svgAsset: 'assets/icons/nav_cart.svg',
-    ),
-    ResponsiveNavDestination(
-      route: AppRoutes.customerOrders,
-      label: 'Orders',
-      icon: Icons.receipt_long_outlined,
-      selectedIcon: Icons.receipt_long,
-      svgAsset: 'assets/icons/nav_orders.svg',
     ),
     ResponsiveNavDestination(
       route: AppRoutes.customerProfile,
@@ -64,21 +43,13 @@ class CustomerShell extends StatelessWidget {
       selectedIcon: Icons.person,
       svgAsset: 'assets/icons/nav_profile.svg',
     ),
-    ResponsiveNavDestination(
-      route: AppRoutes.customerSupport,
-      label: 'Help & Support',
-      icon: Icons.support_agent_outlined,
-      selectedIcon: Icons.support_agent,
-      svgAsset: 'assets/icons/nav_support.svg',
-    ),
   ];
 
   String get _effectiveRoute {
-    if (location == AppRoutes.customerPayment ||
-        location == AppRoutes.customerReceipts) {
+    if (location == AppRoutes.customerProfile) {
       return AppRoutes.customerProfile;
     }
-    return location;
+    return AppRoutes.customerHome;
   }
 
   String get _title {

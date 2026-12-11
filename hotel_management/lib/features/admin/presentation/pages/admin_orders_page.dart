@@ -7,6 +7,7 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 import 'package:hotel_management/features/admin/data/datasources/admin_remote_datasource.dart';
 import 'package:hotel_management/features/admin/data/models/admin_models.dart';
 
@@ -231,9 +232,21 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
                               '${hotel?['name'] ?? 'Hotel'} • #${order['orderNumber'] ?? order['id']}',
                               style: textTheme.titleSmall,
                             ),
-                            subtitle: Text(
-                              '${items.length} items • $currency ${order['totalAmount'] ?? '0.00'}'
-                              '${order['customerName'] != null ? ' • ${order['customerName']}' : ''}',
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${items.length} items • $currency ${order['totalAmount'] ?? '0.00'}'
+                                  '${order['customerName'] != null ? ' • ${order['customerName']}' : ''}',
+                                ),
+                                if (extractOrderTimestamp(order) != null) ...[
+                                  const SizedBox(height: 4),
+                                  OrderDateTimeBadge(
+                                    timestamp: extractOrderTimestamp(order),
+                                    compact: true,
+                                  ),
+                                ],
+                              ],
                             ),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,

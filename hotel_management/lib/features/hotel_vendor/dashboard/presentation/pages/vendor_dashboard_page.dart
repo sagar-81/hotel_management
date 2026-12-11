@@ -9,6 +9,7 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 
 /// Full-featured Hotel Vendor dashboard showing Table Count, Today & Yesterday
@@ -372,9 +373,21 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
                             'Table ${table?['tableNumber'] ?? '-'} • #${o['orderNumber'] ?? o['id']}',
                             style: textTheme.titleSmall,
                           ),
-                          subtitle: Text(
-                            '₹${o['totalAmount'] ?? '0.00'}'
-                            '${o['customerName'] != null ? ' • ${o['customerName']}' : ''}',
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '₹${o['totalAmount'] ?? '0.00'}'
+                                '${o['customerName'] != null ? ' • ${o['customerName']}' : ''}',
+                              ),
+                              if (extractOrderTimestamp(o) != null) ...[
+                                const SizedBox(height: 4),
+                                OrderDateTimeBadge(
+                                  timestamp: extractOrderTimestamp(o),
+                                  compact: true,
+                                ),
+                              ],
+                            ],
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,

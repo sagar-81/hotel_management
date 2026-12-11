@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/constants/env_config.dart';
 import 'package:hotel_management/core/network/auth_interceptor.dart';
@@ -24,7 +25,7 @@ class ApiClient {
                baseUrl: envConfig.apiBaseUrl,
                connectTimeout: AppConstants.connectTimeout,
                receiveTimeout: AppConstants.receiveTimeout,
-               sendTimeout: AppConstants.sendTimeout,
+               sendTimeout: kIsWeb ? null : AppConstants.sendTimeout,
                headers: const {
                  'Content-Type': 'application/json',
                  'Accept': 'application/json',

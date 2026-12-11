@@ -7,21 +7,27 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 /// Lightweight singleton Socket.IO client for zero-polling real-time updates:
 /// - `product:stock_updated` (live out-of-stock / plate count across customers)
 /// - `order:created` (instant AI voice & KOT auto-print for Vendor/Admin)
+/// - `order:status_updated` (live PREPARING / READY / SERVED / PAID updates)
 class RealtimeSocketService {
   RealtimeSocketService._();
 
   static io.Socket? _socket;
   static String? _joinedHotelId;
+  static final Set<String> _joinedOrderIds = <String>{};
 
   static final StreamController<Map<String, dynamic>> _stockController =
       StreamController<Map<String, dynamic>>.broadcast();
   static final StreamController<Map<String, dynamic>> _orderCreatedController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  static final StreamController<Map<String, dynamic>> _orderStatusController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   static Stream<Map<String, dynamic>> get stockUpdates =>
       _stockController.stream;
   static Stream<Map<String, dynamic>> get orderCreated =>
       _orderCreatedController.stream;
+  static Stream<Map<String, dynamic>> get orderStatusUpdated =>
+      _orderStatusController.stream;
 
   static String _socketOrigin() {
     final apiBase = sl<EnvConfig>().apiBaseUrl;
@@ -31,15 +37,37 @@ class RealtimeSocketService {
     return '${uri.scheme}://${uri.host}$portPart';
   }
 
+  static void _emitJoins() {
+    final socket = _socket;
+    if (socket == null || !socket.connected) return;
+    if (_joinedHotelId != null && _joinedHotelId!.isNotEmpty) {
+      socket.emit('hotel:join', _joinedHotelId);
+    }
+    for (final orderId in _joinedOrderIds) {
+      socket.emit('order:join', orderId);
+    }
+  }
+
+  /// Subscribes to live status updates (`PREPARING`, `READY`, `SERVED`, `PAID`)
+  /// for a specific order without polling any HTTP endpoints.
+  static Future<void> joinOrder(String orderId) async {
+    final clean = orderId.trim();
+    if (clean.isEmpty) return;
+    _joinedOrderIds.add(clean);
+    if (_socket != null && _socket!.connected) {
+      _socket!.emit('order:join', clean);
+    } else {
+      await connect();
+    }
+  }
+
   static Future<void> connect({String? hotelId}) async {
     if (hotelId != null && hotelId.isNotEmpty) {
       _joinedHotelId = hotelId;
     }
 
     if (_socket != null && _socket!.connected) {
-      if (_joinedHotelId != null) {
-        _socket!.emit('hotel:join', _joinedHotelId);
-      }
+      _emitJoins();
       return;
     }
 
@@ -60,11 +88,8 @@ class RealtimeSocketService {
           .build(),
     );
 
-    _socket!.onConnect((_) {
-      if (_joinedHotelId != null) {
-        _socket!.emit('hotel:join', _joinedHotelId);
-      }
-    });
+    _socket!.onConnect((_) => _emitJoins());
+    _socket!.on('reconnect', (_) => _emitJoins());
 
     _socket!.on('product:stock_updated', (data) {
       if (data is Map) {
@@ -75,6 +100,12 @@ class RealtimeSocketService {
     _socket!.on('order:created', (data) {
       if (data is Map) {
         _orderCreatedController.add(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket!.on('order:status_updated', (data) {
+      if (data is Map) {
+        _orderStatusController.add(Map<String, dynamic>.from(data));
       }
     });
   }

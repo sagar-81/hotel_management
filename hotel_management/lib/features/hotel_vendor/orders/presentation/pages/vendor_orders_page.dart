@@ -13,6 +13,7 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 
 /// Kitchen & Vendor Orders page with AI Voice announcements, KOT auto-print,
@@ -37,8 +38,8 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   bool _aiVoiceEnabled = true;
   bool _autoPrintKot = true;
   final Set<String> _announcedOrderIds = {};
-  Timer? _pollTimer;
   StreamSubscription<Map<String, dynamic>>? _orderSub;
+  StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
 
   @override
   void initState() {
@@ -58,17 +59,31 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       }
       if (mounted) _loadOrders(initial: false);
     });
+    _orderStatusSub =
+        RealtimeSocketService.orderStatusUpdated.listen((event) {
+      final orderId = event['orderId']?.toString();
+      final status = event['status']?.toString().toUpperCase();
+      if (orderId == null || status == null || !mounted) return;
+      setState(() {
+        _orders = _orders.map((o) {
+          if (o['id']?.toString() == orderId) {
+            return {
+              ...o,
+              'status': status,
+              if (event['updatedAt'] != null) 'updatedAt': event['updatedAt'],
+            };
+          }
+          return o;
+        }).toList();
+      });
+    });
     _loadOrders(initial: true);
-    _pollTimer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _loadOrders(initial: false),
-    );
   }
 
   @override
   void dispose() {
     _orderSub?.cancel();
-    _pollTimer?.cancel();
+    _orderStatusSub?.cancel();
     super.dispose();
   }
 
@@ -453,104 +468,224 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   )
                 : RefreshIndicator(
                     onRefresh: () => _loadOrders(initial: true),
-                    child: ListView.separated(
-                      itemCount: _orders.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.sm),
-                      itemBuilder: (context, index) {
-                        final o = _orders[index];
-                        final status = (o['status'] as String?) ?? 'PENDING';
-                        final isPaid = status == 'PAID';
-                        final table = o['table'] as Map<String, dynamic>?;
-                        final nextStatus = _nextActionStatus(status);
-                        return AppCard(
-                          child: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.xs),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        'Table ${table?['tableNumber'] ?? '-'} • #${o['orderNumber'] ?? o['id']}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleSmall,
-                                      ),
-                                    ),
-                                    AppStatusBadge(
-                                      label: isPaid ? 'PAID' : 'UNPAID',
-                                      tone: isPaid
-                                          ? AppStatusTone.success
-                                          : AppStatusTone.warning,
-                                    ),
-                                    const SizedBox(width: AppSpacing.xs),
-                                    AppStatusBadge(
-                                      label: status,
-                                      tone: isPaid || status == 'SERVED'
-                                          ? AppStatusTone.success
-                                          : AppStatusTone.info,
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Total: ${o['totalAmount'] ?? '0.00'}'
-                                  '${o['customerName'] != null ? ' • ${o['customerName']} (${o['customerPhone'] ?? ''})' : ''}',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                const SizedBox(height: AppSpacing.sm),
-                                Wrap(
-                                  spacing: AppSpacing.xs,
-                                  children: [
-                                    AppButton(
-                                      label: 'Print KOT',
-                                      icon: Icons.print_outlined,
-                                      variant: AppButtonVariant.secondary,
-                                      fullWidth: false,
-                                      onPressed: () =>
-                                          _printKot(o['id'].toString()),
-                                    ),
-                                    AppButton(
-                                      label: 'Direct Thermal Print',
-                                      icon: Icons.receipt_outlined,
-                                      variant: AppButtonVariant.secondary,
-                                      fullWidth: false,
-                                      onPressed: () => _sendToThermalPrinter(
-                                        o['id'].toString(),
-                                      ),
-                                    ),
-                                    if (nextStatus != null)
-                                      AppButton(
-                                        label: 'Mark $nextStatus',
-                                        fullWidth: false,
-                                        onPressed: () => _updateStatus(
-                                          o['id'].toString(),
-                                          nextStatus,
-                                        ),
-                                      ),
-                                    if (!isPaid &&
-                                        (status == 'SERVED' ||
-                                            status == 'PAYMENT_PENDING'))
-                                      AppButton(
-                                        label: 'Mark Paid (UPI/Cash)',
-                                        icon: Icons.check_circle_outline,
-                                        fullWidth: false,
-                                        onPressed: () => _updateStatus(
-                                          o['id'].toString(),
-                                          'PAID',
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                    child: _buildSectionedOrdersList(),
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionedOrdersList() {
+    if (_statusFilter != null) {
+      return ListView.separated(
+        itemCount: _orders.length,
+        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+        itemBuilder: (context, index) => _buildOrderCard(_orders[index]),
+      );
+    }
+
+    final kitchenQueue = _orders.where((o) {
+      final s = (o['status']?.toString() ?? 'PENDING').toUpperCase();
+      return s == 'PENDING' || s == 'ACCEPTED' || s == 'PREPARING';
+    }).toList();
+    final readyServed = _orders.where((o) {
+      final s = (o['status']?.toString() ?? '').toUpperCase();
+      return s == 'READY' || s == 'SERVED' || s == 'PAYMENT_PENDING';
+    }).toList();
+    final completedPaid = _orders.where((o) {
+      final s = (o['status']?.toString() ?? '').toUpperCase();
+      return s == 'PAID' || s == 'CANCELLED' || s == 'REJECTED';
+    }).toList();
+
+    return ListView(
+      children: [
+        if (kitchenQueue.isNotEmpty) ...[
+          _OrderSectionHeader(
+            title: 'Kitchen Queue (New & Preparing)',
+            count: kitchenQueue.length,
+            icon: Icons.soup_kitchen_rounded,
+            color: const Color(0xFF2563EB),
+          ),
+          ...kitchenQueue.map(
+            (o) => Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _buildOrderCard(o),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        if (readyServed.isNotEmpty) ...[
+          _OrderSectionHeader(
+            title: 'Ready & Served (Awaiting Payment)',
+            count: readyServed.length,
+            icon: Icons.room_service_rounded,
+            color: const Color(0xFFD97706),
+          ),
+          ...readyServed.map(
+            (o) => Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _buildOrderCard(o),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+        if (completedPaid.isNotEmpty) ...[
+          _OrderSectionHeader(
+            title: 'Completed & Paid',
+            count: completedPaid.length,
+            icon: Icons.verified_rounded,
+            color: const Color(0xFF16A34A),
+          ),
+          ...completedPaid.map(
+            (o) => Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _buildOrderCard(o),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildOrderCard(Map<String, dynamic> o) {
+    final status = (o['status'] as String?) ?? 'PENDING';
+    final isPaid = status == 'PAID';
+    final table = o['table'] as Map<String, dynamic>?;
+    final nextStatus = _nextActionStatus(status);
+    return AppCard(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Table ${table?['tableNumber'] ?? '-'} • #${o['orderNumber'] ?? o['id']}',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                AppStatusBadge(
+                  label: isPaid ? 'PAID' : 'UNPAID',
+                  tone: isPaid ? AppStatusTone.success : AppStatusTone.warning,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                AppStatusBadge(
+                  label: status,
+                  tone: isPaid || status == 'SERVED'
+                      ? AppStatusTone.success
+                      : AppStatusTone.info,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                if (extractOrderTimestamp(o) != null) ...[
+                  OrderDateTimeBadge(
+                    timestamp: extractOrderTimestamp(o),
+                    compact: true,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(
+                    'Total: ₹${o['totalAmount'] ?? '0.00'}'
+                    '${o['customerName'] != null ? ' • ${o['customerName']} (${o['customerPhone'] ?? ''})' : ''}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.xs,
+              children: [
+                AppButton(
+                  label: 'Print KOT',
+                  icon: Icons.print_outlined,
+                  variant: AppButtonVariant.secondary,
+                  fullWidth: false,
+                  onPressed: () => _printKot(o['id'].toString()),
+                ),
+                AppButton(
+                  label: 'Direct Thermal Print',
+                  icon: Icons.receipt_outlined,
+                  variant: AppButtonVariant.secondary,
+                  fullWidth: false,
+                  onPressed: () => _sendToThermalPrinter(o['id'].toString()),
+                ),
+                if (nextStatus != null)
+                  AppButton(
+                    label: 'Mark $nextStatus',
+                    fullWidth: false,
+                    onPressed: () => _updateStatus(o['id'].toString(), nextStatus),
+                  ),
+                if (!isPaid &&
+                    (status == 'SERVED' ||
+                        status == 'READY' ||
+                        status == 'PAYMENT_PENDING'))
+                  AppButton(
+                    label: 'Mark Paid (UPI/Cash)',
+                    icon: Icons.check_circle_outline,
+                    fullWidth: false,
+                    onPressed: () => _updateStatus(o['id'].toString(), 'PAID'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderSectionHeader extends StatelessWidget {
+  const _OrderSectionHeader({
+    required this.title,
+    required this.count,
+    required this.icon,
+    required this.color,
+  });
+
+  final String title;
+  final int count;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, top: 4),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              title,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
           ),
         ],
       ),

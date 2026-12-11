@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
 import 'package:hotel_management/core/localization/app_localizations.dart';
@@ -7,11 +6,9 @@ import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
-import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 import 'package:hotel_management/features/customer/home/presentation/pages/qr_scanner_page.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// QR-first Customer home screen:
 /// - Does NOT show all hotels.
@@ -34,34 +31,12 @@ class CustomerHomePage extends StatefulWidget {
 }
 
 class _CustomerHomePageState extends State<CustomerHomePage> {
-  static const _historyKey = 'hotelflow_recent_hotel_history';
   final _qrController = TextEditingController();
-  List<Map<String, dynamic>> _recentHistory = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _loadHistory();
-  }
 
   @override
   void dispose() {
     _qrController.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_historyKey);
-    if (raw == null || raw.isEmpty) return;
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      if (mounted) {
-        setState(() {
-          _recentHistory = decoded.cast<Map<String, dynamic>>();
-        });
-      }
-    } catch (_) {}
   }
 
   void _openQr(String rawInput) {
@@ -193,66 +168,12 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Your Scanned Hotel History',
-                    style: textTheme.titleLarge,
-                  ),
-                  TextButton.icon(
-                    onPressed: () =>
-                        widget.onNavigate(AppRoutes.customerOrders),
-                    icon: const Icon(Icons.receipt_long_outlined),
-                    label: const Text('All Orders'),
-                  ),
-                ],
+              const AppEmptyState(
+                icon: Icons.qr_code_2_rounded,
+                title: 'Scan a Hotel Table QR',
+                message:
+                    'Scan the QR code on your table to view that hotel\'s menu, place orders, track live status, and view your past orders, Terms, Privacy Policy & FAQs for that hotel.',
               ),
-              const SizedBox(height: AppSpacing.sm),
-              if (_recentHistory.isEmpty)
-                const AppEmptyState(
-                  icon: Icons.history_outlined,
-                  title: 'No scanned hotel history yet',
-                  message:
-                      'Scan a table QR at any hotel to browse their Starter & Lunch menu and save your order history here.',
-                )
-              else
-                ..._recentHistory.map((item) {
-                  final paid = item['status'] == 'PAID';
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: AppCard(
-                      onTap: () {
-                        final qr = (item['qrRoute'] as String?) ?? '';
-                        if (qr.isNotEmpty) {
-                          widget.onNavigate(qr);
-                        }
-                      },
-                      child: ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.primaryContainer,
-                          child: Icon(
-                            Icons.restaurant_rounded,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                        title: Text(
-                          '${item['hotelName'] ?? 'Hotel'} • #${item['orderNumber'] ?? ''}',
-                          style: textTheme.titleSmall,
-                        ),
-                        subtitle: Text(
-                          '${item['tableLabel'] ?? 'Table'} • ${item['currency'] ?? 'INR'} ${item['totalAmount'] ?? '0.00'}',
-                        ),
-                        trailing: AppStatusBadge(
-                          label: (item['status'] as String?) ?? 'PENDING',
-                          tone: paid
-                              ? AppStatusTone.success
-                              : AppStatusTone.warning,
-                        ),
-                      ),
-                    ),
-                  );
-                }),
             ],
           ),
         ),

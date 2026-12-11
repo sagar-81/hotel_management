@@ -92,6 +92,7 @@ class _HotelFlowAppState extends State<HotelFlowApp> {
             ? AppFlavorConfig.defaultRole
             : _forgotPasswordRole,
         lockRole: AppFlavorConfig.lockRoleToFlavor,
+        onScanQrRoute: _routerDelegate.navigateTo,
         onNavigateToRegister: () =>
             _routerDelegate.navigateTo(AppRoutes.customerRegister),
         onNavigateToForgotPassword: (role) {

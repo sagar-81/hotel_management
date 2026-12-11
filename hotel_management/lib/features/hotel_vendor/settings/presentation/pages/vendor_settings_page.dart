@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 
 class VendorSettingsPage extends StatefulWidget {
@@ -29,10 +32,310 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
   Map<String, dynamic>? _subscriptionSummary;
   bool _loadingSub = true;
 
+  // Dynamic Billing Settings
+  bool _gstEnabled = false;
+  bool _platformFeeEnabled = false;
+  final _gstPctCtrl = TextEditingController(text: '5.00');
+  final _platformFeeCtrl = TextEditingController(text: '0.00');
+  bool _savingBilling = false;
+
+  // Hotel Coupons
+  List<Map<String, dynamic>> _coupons = [];
+
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    _loadBillingAndCoupons();
+  }
+
+  @override
+  void dispose() {
+    _gstPctCtrl.dispose();
+    _platformFeeCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadBillingAndCoupons() async {
+    try {
+      final results = await Future.wait([
+        _api.get<Map<String, dynamic>>('/vendor/billing-settings'),
+        _api.get<Map<String, dynamic>>('/vendor/coupons'),
+      ]);
+      final billing = results[0].data?['data'] as Map<String, dynamic>? ?? {};
+      final couponsRaw = results[1].data?['data'] as List<dynamic>? ?? [];
+      if (mounted) {
+        setState(() {
+          _gstEnabled = billing['gstEnabled'] == true;
+          _platformFeeEnabled = billing['platformFeeEnabled'] == true;
+          _gstPctCtrl.text = billing['gstPercentage']?.toString() ?? '5.00';
+          _platformFeeCtrl.text =
+              billing['platformFeeAmount']?.toString() ?? '0.00';
+          _coupons = couponsRaw.cast<Map<String, dynamic>>();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveBillingSettings() async {
+    if (!AppInputValidators.isValidPrice(_gstPctCtrl.text, allowZero: true) ||
+        !AppInputValidators.isValidPrice(
+          _platformFeeCtrl.text,
+          allowZero: true,
+        )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter valid numeric GST % and Platform Fee amounts.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _savingBilling = true);
+    try {
+      await _api.put<Map<String, dynamic>>(
+        '/vendor/billing-settings',
+        data: {
+          'gstEnabled': _gstEnabled,
+          'gstPercentage': double.parse(_gstPctCtrl.text.trim()),
+          'platformFeeEnabled': _platformFeeEnabled,
+          'platformFeeAmount': double.parse(_platformFeeCtrl.text.trim()),
+        },
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Billing & GST settings saved.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingBilling = false);
+    }
+  }
+
+  Future<void> _showCouponDialog({Map<String, dynamic>? coupon}) async {
+    final isEdit = coupon != null;
+    final codeCtrl = TextEditingController(
+      text: coupon?['code']?.toString() ?? '',
+    );
+    final descCtrl = TextEditingController(
+      text: coupon?['description']?.toString() ?? '',
+    );
+    final valCtrl = TextEditingController(
+      text: coupon?['discountValue']?.toString() ?? '',
+    );
+    final minCtrl = TextEditingController(
+      text: coupon?['minOrderAmount']?.toString() ?? '0.00',
+    );
+    final maxCtrl = TextEditingController(
+      text: coupon?['maxDiscountAmount']?.toString() ?? '',
+    );
+    String discountType = coupon?['discountType']?.toString() ?? 'PERCENTAGE';
+    bool isActive = coupon?['isActive'] != false;
+    String? dialogErr;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(isEdit ? 'Edit Coupon' : 'Create Hotel Coupon'),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (dialogErr != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        dialogErr!,
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.onErrorContainer,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  AppTextField(
+                    controller: codeCtrl,
+                    label: 'Coupon Code * (e.g. RAM10)',
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  DropdownButtonFormField<String>(
+                    initialValue: discountType,
+                    decoration:
+                        const InputDecoration(labelText: 'Discount Type'),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'PERCENTAGE',
+                        child: Text('Percentage (%)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'FIXED',
+                        child: Text('Flat Amount (₹)'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => discountType = v);
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: valCtrl,
+                    label: discountType == 'PERCENTAGE'
+                        ? 'Discount % *'
+                        : 'Discount Amount (₹) *',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: AppInputValidators.priceFormatters,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppTextField(
+                          controller: minCtrl,
+                          label: 'Min Order (₹)',
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: AppInputValidators.priceFormatters,
+                        ),
+                      ),
+                      if (discountType == 'PERCENTAGE') ...[
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: AppTextField(
+                            controller: maxCtrl,
+                            label: 'Max Discount (₹)',
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            inputFormatters: AppInputValidators.priceFormatters,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: descCtrl,
+                    label: 'Description (optional)',
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Active'),
+                    value: isActive,
+                    onChanged: (v) => setDialogState(() => isActive = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final code = codeCtrl.text.trim().toUpperCase();
+                      if (code.length < 2) {
+                        setDialogState(
+                          () => dialogErr = 'Coupon code must be >= 2 chars.',
+                        );
+                        return;
+                      }
+                      if (!AppInputValidators.isValidPrice(valCtrl.text)) {
+                        setDialogState(
+                          () => dialogErr = 'Enter a valid discount value > 0.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        dialogErr = null;
+                      });
+                      final payload = {
+                        'code': code,
+                        'discountType': discountType,
+                        'discountValue': valCtrl.text.trim(),
+                        'minOrderAmount': minCtrl.text.trim().isEmpty
+                            ? '0.00'
+                            : minCtrl.text.trim(),
+                        if (discountType == 'PERCENTAGE' &&
+                            maxCtrl.text.trim().isNotEmpty)
+                          'maxDiscountAmount': maxCtrl.text.trim()
+                        else
+                          'maxDiscountAmount': null,
+                        'description': descCtrl.text.trim(),
+                        'isActive': isActive,
+                      };
+                      try {
+                        if (isEdit) {
+                          await _api.put<Map<String, dynamic>>(
+                            '/vendor/coupons/${coupon['id']}',
+                            data: payload,
+                          );
+                        } else {
+                          await _api.post<Map<String, dynamic>>(
+                            '/vendor/coupons',
+                            data: payload,
+                          );
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        await _loadBillingAndCoupons();
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            dialogErr = formatErrorMessage(e);
+                          });
+                        }
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : (isEdit ? 'Update' : 'Create')),
+            ),
+          ],
+        ),
+      ),
+    );
+    codeCtrl.dispose();
+    descCtrl.dispose();
+    valCtrl.dispose();
+    minCtrl.dispose();
+    maxCtrl.dispose();
+  }
+
+  Future<void> _deleteCoupon(Map<String, dynamic> coupon) async {
+    try {
+      await _api.delete<Map<String, dynamic>>(
+        '/vendor/coupons/${coupon['id']}',
+      );
+      await _loadBillingAndCoupons();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    }
   }
 
   Future<void> _loadProfile() async {
@@ -103,6 +406,10 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               ),
               const SizedBox(height: AppSpacing.md),
               _buildSubscriptionCard(textTheme),
+              const SizedBox(height: AppSpacing.md),
+              _buildBillingSettingsCard(textTheme),
+              const SizedBox(height: AppSpacing.md),
+              _buildCouponsCard(textTheme),
               const SizedBox(height: AppSpacing.lg),
               AppButton(
                 label: 'Sign Out',
@@ -236,6 +543,144 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               style: textTheme.bodySmall,
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBillingSettingsCard(TextTheme textTheme) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Bill Structure (GST & Platform Fee)',
+            style: textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Control GST (CGST + SGST) and Platform Fee shown on every customer bill.',
+            style: textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Enable GST on Customer Bills'),
+            subtitle: const Text('Splits evenly into CGST & SGST on the bill'),
+            value: _gstEnabled,
+            onChanged: (v) => setState(() => _gstEnabled = v),
+          ),
+          if (_gstEnabled) ...[
+            AppTextField(
+              controller: _gstPctCtrl,
+              label: 'Total GST % (e.g. 5.00 = 2.5% CGST + 2.5% SGST)',
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: AppInputValidators.priceFormatters,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Charge Platform Fee'),
+            value: _platformFeeEnabled,
+            onChanged: (v) => setState(() => _platformFeeEnabled = v),
+          ),
+          if (_platformFeeEnabled) ...[
+            AppTextField(
+              controller: _platformFeeCtrl,
+              label: 'Platform Fee Amount (₹)',
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: AppInputValidators.priceFormatters,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          const SizedBox(height: AppSpacing.xs),
+          AppButton(
+            label: _savingBilling ? 'Saving...' : 'Save Billing Settings',
+            icon: Icons.save_outlined,
+            fullWidth: false,
+            onPressed: _savingBilling ? null : _saveBillingSettings,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCouponsCard(TextTheme textTheme) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Hotel Coupon Codes (${_coupons.length})',
+                  style: textTheme.titleMedium,
+                ),
+              ),
+              AppButton(
+                label: 'Add Coupon',
+                icon: Icons.local_offer_outlined,
+                fullWidth: false,
+                onPressed: () => _showCouponDialog(),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (_coupons.isEmpty)
+            Text(
+              'No coupons created yet. Customers can apply active coupons on checkout.',
+              style: textTheme.bodySmall,
+            )
+          else
+            ..._coupons.map((c) {
+              final isPct = c['discountType'] == 'PERCENTAGE';
+              final active = c['isActive'] != false;
+              return ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  '${c['code']} • ${isPct ? '${c['discountValue']}% OFF' : '₹${c['discountValue']} OFF'}',
+                  style: textTheme.titleSmall,
+                ),
+                subtitle: Text(
+                  'Min order: ₹${c['minOrderAmount'] ?? '0.00'}'
+                  '${c['maxDiscountAmount'] != null ? ' • Max: ₹${c['maxDiscountAmount']}' : ''}',
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Switch(
+                      value: active,
+                      onChanged: (val) async {
+                        await _api.put<Map<String, dynamic>>(
+                          '/vendor/coupons/${c['id']}',
+                          data: {'isActive': val},
+                        );
+                        await _loadBillingAndCoupons();
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      tooltip: 'Edit Coupon',
+                      onPressed: () => _showCouponDialog(coupon: c),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      tooltip: 'Delete Coupon',
+                      onPressed: () => _deleteCoupon(c),
+                    ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
