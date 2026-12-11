@@ -3,6 +3,7 @@ import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/responsive/responsive_breakpoints.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/widgets/animated_logout_button.dart';
 import 'package:hotel_management/core/widgets/app_brand_icon.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_svg_icon.dart';
@@ -60,8 +61,14 @@ class ResponsiveScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final screenSize = ResponsiveBreakpoints.of(context);
+    void confirmLogout() => showLogoutConfirmationDialog(
+      context,
+      onLogout: onLogout,
+      portalLabel: portalLabel,
+      userName: userName,
+    );
 
-    return switch (screenSize) {
+    final scaffold = switch (screenSize) {
       ScreenSize.desktop => _DesktopScaffold(
         title: title,
         portalLabel: portalLabel,
@@ -70,7 +77,7 @@ class ResponsiveScaffold extends StatelessWidget {
         destinations: destinations,
         selectedRoute: selectedRoute,
         onSelectRoute: onSelectRoute,
-        onLogout: onLogout,
+        onLogout: confirmLogout,
         body: body,
       ),
       ScreenSize.tablet => _TabletScaffold(
@@ -78,7 +85,7 @@ class ResponsiveScaffold extends StatelessWidget {
         destinations: destinations,
         selectedIndex: _selectedIndex,
         onSelectRoute: onSelectRoute,
-        onLogout: onLogout,
+        onLogout: confirmLogout,
         body: body,
       ),
       ScreenSize.mobile => _MobileScaffold(
@@ -90,10 +97,20 @@ class ResponsiveScaffold extends StatelessWidget {
         selectedIndex: _selectedIndex,
         selectedRoute: selectedRoute,
         onSelectRoute: onSelectRoute,
-        onLogout: onLogout,
+        onLogout: confirmLogout,
         body: body,
       ),
     };
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          confirmLogout();
+        }
+      },
+      child: scaffold,
+    );
   }
 }
 
@@ -264,13 +281,9 @@ class _DesktopScaffold extends StatelessWidget {
                             ],
                           ),
                         ),
-                        IconButton(
-                          tooltip: 'Sign out',
-                          onPressed: onLogout,
-                          icon: const Icon(
-                            Icons.logout,
-                            color: AppColors.textSecondary,
-                          ),
+                        AnimatedLogoutButton(
+                          tooltip: 'Logout & Exit',
+                          onTap: onLogout,
                         ),
                       ],
                     ),
@@ -334,10 +347,14 @@ class _TabletScaffold extends StatelessWidget {
             padding: EdgeInsets.only(right: AppSpacing.xs),
             child: Center(child: LanguageSwitcher()),
           ),
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: onLogout,
-            icon: const Icon(Icons.logout),
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.sm),
+            child: Center(
+              child: AnimatedLogoutButton(
+                tooltip: 'Logout & Exit',
+                onTap: onLogout,
+              ),
+            ),
           ),
         ],
       ),
@@ -429,10 +446,19 @@ class _MobileScaffold extends StatelessWidget {
             Expanded(child: Text(title, overflow: TextOverflow.ellipsis)),
           ],
         ),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.only(right: AppSpacing.sm),
+        actions: [
+          const Padding(
+            padding: EdgeInsets.only(right: AppSpacing.xs),
             child: Center(child: LanguageSwitcher()),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.sm),
+            child: Center(
+              child: AnimatedLogoutButton(
+                tooltip: 'Logout & Exit',
+                onTap: onLogout,
+              ),
+            ),
           ),
         ],
       ),
@@ -473,13 +499,16 @@ class _MobileScaffold extends StatelessWidget {
                       ),
                     ),
                     const Divider(),
-                    ListTile(
-                      leading: const Icon(Icons.logout, color: AppColors.error),
-                      title: const Text('Sign Out'),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        onLogout();
-                      },
+                    Padding(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      child: AnimatedLogoutButton(
+                        compact: false,
+                        tooltip: 'Logout & Exit',
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          onLogout();
+                        },
+                      ),
                     ),
                   ],
                 ),

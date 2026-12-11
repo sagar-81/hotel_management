@@ -17,7 +17,7 @@ class VendorDashboardCubit extends Cubit<VendorDashboardState> {
         status: VendorDashboardStatus.loaded,
         summary: const VendorDashboardSummary(
           totalOrders: 148,
-          todaysSalesFormatted: '\$3,420.50',
+          todaysSalesFormatted: '₹0.00',
           pendingOrders: 12,
           completedOrders: 136,
         ),

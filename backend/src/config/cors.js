@@ -13,6 +13,17 @@ const corsOptions = {
       return;
     }
 
+    // In local development, allow localhost and local Wi-Fi LAN IP origins.
+    if (
+      !env.isProduction &&
+      /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/i.test(
+        origin,
+      )
+    ) {
+      callback(null, true);
+      return;
+    }
+
     callback(new Error(`Origin ${origin} is not allowed by CORS`));
   },
   credentials: true,

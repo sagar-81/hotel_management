@@ -2,14 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
+import 'package:hotel_management/features/authentication/presentation/bloc/auth_bloc.dart';
+import 'package:hotel_management/features/authentication/presentation/bloc/auth_state.dart';
 import 'package:hotel_management/core/localization/app_localizations.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_brand_icon.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
@@ -18,6 +22,8 @@ import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/core/widgets/language_switcher.dart';
+import 'package:hotel_management/features/customer/hotel_menu/presentation/widgets/order_progress_card.dart';
+import 'package:hotel_management/features/customer/hotel_menu/presentation/widgets/product_detail_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Scanned Hotel Menu, Starter/Lunch Ordering, Mobile Payment & Hotel History.
@@ -47,8 +53,9 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
 
   Map<String, dynamic> _hotel = {};
   Map<String, dynamic>? _table;
+  List<Map<String, dynamic>> _categories = [];
   List<Map<String, dynamic>> _products = [];
-  String _courseFilter = 'ALL'; // ALL, STARTER, MAIN_COURSE
+  String _selectedCategoryId = 'ALL';
 
   // Cart: productId -> { product, qty }
   final Map<String, Map<String, dynamic>> _cart = {};
@@ -64,7 +71,38 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
   void initState() {
     super.initState();
     _stockSub = RealtimeSocketService.stockUpdates.listen(_onStockUpdated);
+    _prefillCustomerDetails();
     _loadMenu();
+  }
+
+  Future<void> _prefillCustomerDetails() async {
+    try {
+      final authState = context.read<AuthBloc>().state;
+      if (authState is AuthAuthenticated) {
+        if (_nameCtrl.text.trim().isEmpty &&
+            authState.user.fullName.trim().isNotEmpty) {
+          _nameCtrl.text = authState.user.fullName.trim();
+        }
+        final digits = (authState.user.phone ?? '').replaceAll(
+          RegExp(r'\D'),
+          '',
+        );
+        if (_phoneCtrl.text.trim().isEmpty && digits.isNotEmpty) {
+          _phoneCtrl.text = digits.length > 10
+              ? digits.substring(digits.length - 10)
+              : digits;
+        }
+      }
+    } catch (_) {}
+
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    if (_nameCtrl.text.trim().isEmpty) {
+      _nameCtrl.text = prefs.getString('hotelflow_guest_name') ?? '';
+    }
+    if (_phoneCtrl.text.trim().isEmpty) {
+      _phoneCtrl.text = prefs.getString('hotelflow_guest_phone') ?? '';
+    }
   }
 
   @override
@@ -128,8 +166,13 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
 
     try {
       Map<String, dynamic> data;
-      // If tableId == 'qr' or token-style, try /public/qr/:token first
-      if (qr.hotelId.length >= 16 && qr.tableId == 'qr') {
+      final token = qr.publicToken?.trim();
+      if (token != null && token.isNotEmpty) {
+        final res = await _api.get<Map<String, dynamic>>(
+          '${ApiEndpoints.publicQr}/$token',
+        );
+        data = res.data?['data'] as Map<String, dynamic>? ?? {};
+      } else if (qr.hotelId.length >= 16 && qr.tableId == 'qr') {
         final res = await _api.get<Map<String, dynamic>>(
           '${ApiEndpoints.publicQr}/${qr.hotelId}',
         );
@@ -143,9 +186,10 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
 
       final hotel = data['hotel'] as Map<String, dynamic>? ?? {};
       final table = data['table'] as Map<String, dynamic>?;
-      final products =
-          (data['products'] as List<dynamic>? ?? [])
-              .cast<Map<String, dynamic>>();
+      final categories = (data['categories'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
+      final products = (data['products'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
 
       await _loadHotelHistory(hotel['slug']?.toString() ?? qr.hotelId);
 
@@ -153,6 +197,7 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
       setState(() {
         _hotel = hotel;
         _table = table;
+        _categories = categories;
         _products = products;
         _isLoading = false;
       });
@@ -176,9 +221,7 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
     try {
       final list = (jsonDecode(raw) as List<dynamic>)
           .cast<Map<String, dynamic>>();
-      _hotelHistory = list
-          .where((h) => h['hotelSlug'] == hotelSlug)
-          .toList();
+      _hotelHistory = list.where((h) => h['hotelSlug'] == hotelSlug).toList();
     } catch (_) {}
   }
 
@@ -226,6 +269,30 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
     return sum + (price * qty);
   });
 
+  void _openProductDetail(Map<String, dynamic> product) {
+    final id = product['id'].toString();
+    final currentQty = (_cart[id]?['qty'] as int?) ?? 0;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ProductDetailSheet(
+        product: product,
+        currency: (_hotel['currency'] as String?) ?? 'INR',
+        initialQty: currentQty,
+        onAddToCart: (qty, variant) {
+          setState(() {
+            _cart[id] = {
+              'product': product,
+              'qty': qty,
+              'variant': ?variant,
+            };
+          });
+        },
+      ),
+    );
+  }
+
   void _addToCart(Map<String, dynamic> product) {
     final id = product['id'].toString();
     setState(() {
@@ -255,10 +322,16 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
     if (_cart.isEmpty) return;
     final name = _nameCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
-    if (name.isEmpty || phone.length < 7) {
+    if (name.length < 2) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Please enter your Name.')));
+      return;
+    }
+    if (!AppInputValidators.isValidPhone10(phone)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please enter your Name and Mobile Number to order.'),
+          content: Text('Please enter a valid 10-digit Mobile Number.'),
         ),
       );
       return;
@@ -268,12 +341,14 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
       final payload = <String, dynamic>{
         if (_table?['publicToken'] != null)
           'qrToken': _table!['publicToken']
+        else if (widget.qrData?.publicToken != null &&
+            widget.qrData!.publicToken!.isNotEmpty)
+          'qrToken': widget.qrData!.publicToken
         else if (widget.qrData != null && widget.qrData!.tableId == 'qr')
           'qrToken': widget.qrData!.hotelId
         else ...{
           'hotelSlug': _hotel['slug'] ?? widget.qrData?.hotelId,
-          if (widget.qrData?.tableId != null)
-            'tableId': widget.qrData!.tableId,
+          if (widget.qrData?.tableId != null) 'tableId': widget.qrData!.tableId,
         },
         'guestName': name,
         'guestPhone': phone,
@@ -296,6 +371,9 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
       final order = data['order'] as Map<String, dynamic>? ?? data;
 
       await _saveToHistory(order);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('hotelflow_guest_name', name);
+      await prefs.setString('hotelflow_guest_phone', phone);
 
       if (!mounted) return;
       setState(() {
@@ -332,8 +410,7 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
       );
       final amount = order['totalAmount']?.toString() ?? '0.00';
       final note = Uri.encodeComponent('Order ${order['orderNumber'] ?? ''}');
-      final upiUrl =
-          'upi://pay?pa=$upiId&pn=$payee&am=$amount&cu=INR&tn=$note';
+      final upiUrl = 'upi://pay?pa=$upiId&pn=$payee&am=$amount&cu=INR&tn=$note';
 
       await showDialog<void>(
         context: context,
@@ -395,10 +472,7 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
     try {
       await _api.post<Map<String, dynamic>>(
         ApiEndpoints.customerPayments,
-        data: {
-          'orderId': order['id'],
-          'paymentMethod': 'ONLINE_RAZORPAY',
-        },
+        data: {'orderId': order['id'], 'paymentMethod': 'ONLINE_RAZORPAY'},
       );
       final updated = Map<String, dynamic>.from(order)..['status'] = 'PAID';
       await _saveToHistory(updated);
@@ -424,25 +498,32 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
   @override
   Widget build(BuildContext context) {
     final content = _buildBody(context);
-    if (!widget.isGuestMode) return content;
+    if (Scaffold.maybeOf(context) != null) return content;
 
     return Scaffold(
       appBar: AppBar(
-        leadingWidth: 52,
-        leading: const Padding(
-          padding: EdgeInsets.only(left: AppSpacing.sm),
-          child: Center(child: AppBrandIcon(size: 32)),
-        ),
+        leadingWidth: widget.isGuestMode ? 52 : null,
+        leading: widget.isGuestMode
+            ? const Padding(
+                padding: EdgeInsets.only(left: AppSpacing.sm),
+                child: Center(child: AppBrandIcon(size: 32)),
+              )
+            : IconButton(
+                tooltip: 'Back to Scanner',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => widget.onNavigate(AppRoutes.customerHome),
+              ),
         title: Text(_hotel['name']?.toString() ?? 'Scanned Hotel Menu'),
         actions: [
           const Padding(
             padding: EdgeInsets.only(right: AppSpacing.xs),
             child: Center(child: LanguageSwitcher()),
           ),
-          TextButton(
-            onPressed: () => widget.onNavigate(AppRoutes.login),
-            child: Text(context.tr('sign_in')),
-          ),
+          if (widget.isGuestMode)
+            TextButton(
+              onPressed: () => widget.onNavigate(AppRoutes.login),
+              child: Text(context.tr('sign_in')),
+            ),
         ],
       ),
       body: content,
@@ -451,7 +532,9 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
 
   Widget _buildBody(BuildContext context) {
     if (_isLoading) {
-      return const AppLoadingIndicator(message: 'Loading scanned hotel menu...');
+      return const AppLoadingIndicator(
+        message: 'Loading scanned hotel menu...',
+      );
     }
     if (_error != null) {
       return AppEmptyState(
@@ -469,15 +552,13 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
     final starters = _products
         .where((p) => p['mealCourse'] == 'STARTER')
         .toList();
-    final mains = _products
-        .where((p) => p['mealCourse'] != 'STARTER')
-        .toList();
+    final mains = _products.where((p) => p['mealCourse'] != 'STARTER').toList();
 
-    final visibleProducts = switch (_courseFilter) {
-      'STARTER' => starters,
-      'MAIN_COURSE' => mains,
-      _ => _products,
-    };
+    final visibleProducts = _selectedCategoryId == 'ALL'
+        ? _products
+        : _products
+              .where((p) => p['categoryId']?.toString() == _selectedCategoryId)
+              .toList();
 
     final bannerHeight = (MediaQuery.sizeOf(context).height * 0.25).clamp(
       190.0,
@@ -485,8 +566,8 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
     );
     final logoUrl = _hotel['logoUrl']?.toString();
     final ownerName = _hotel['ownerName']?.toString();
-    final contactPhone =
-        (_hotel['contactPhone'] ?? _hotel['ownerMobile'])?.toString();
+    final contactPhone = (_hotel['contactPhone'] ?? _hotel['ownerMobile'])
+        ?.toString();
 
     return SingleChildScrollView(
       child: Column(
@@ -556,9 +637,7 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
                             children: [
                               Text(
                                 _hotel['name']?.toString() ?? 'Hotel Menu',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall
+                                style: Theme.of(context).textTheme.headlineSmall
                                     ?.copyWith(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w700,
@@ -661,311 +740,347 @@ class _HotelMenuPageState extends State<HotelMenuPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-              if (_activeOrder != null) ...[
-                const SizedBox(height: AppSpacing.md),
-                AppCard(
-                  backgroundColor: AppColors.successContainer,
-                  child: Row(
-                    children: [
-                      const Icon(Icons.check_circle, color: AppColors.success),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
+                    if (_activeOrder != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      OrderProgressCard(
+                        order: _activeOrder!,
+                        currency: currency,
+                        onPayNow: () => _payOrderFromMobile(_activeOrder!),
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.md),
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      children: [
+                        ChoiceChip(
+                          label: Text(
+                            '${context.tr('all')} (${_products.length})',
+                          ),
+                          selected: _selectedCategoryId == 'ALL',
+                          onSelected: (_) =>
+                              setState(() => _selectedCategoryId = 'ALL'),
+                        ),
+                        for (final cat in _categories)
+                          ChoiceChip(
+                            label: Text(
+                              '${cat['name'] ?? 'Category'} (${_products.where((p) => p['categoryId']?.toString() == cat['id'].toString()).length})',
+                            ),
+                            selected:
+                                _selectedCategoryId == cat['id'].toString(),
+                            onSelected: (_) => setState(
+                              () => _selectedCategoryId = cat['id'].toString(),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    if (visibleProducts.isEmpty)
+                      const AppEmptyState(
+                        icon: Icons.restaurant_menu_outlined,
+                        title: 'No dishes in this category',
+                        message:
+                            'Select another category to view available dishes.',
+                      )
+                    else
+                      ...visibleProducts.map((p) {
+                        final id = p['id'].toString();
+                        final qty = (_cart[id]?['qty'] as int?) ?? 0;
+                        final isStarter = p['mealCourse'] == 'STARTER';
+                        final isVeg =
+                            p['dietaryType'] == 'VEG' ||
+                            p['dietaryType'] == 'VEGAN';
+                        final stock = (p['stockQuantity'] as num?)?.toInt();
+                        final isDisabled =
+                            p['isOutOfStock'] == true ||
+                            p['isAvailable'] == false ||
+                            (stock != null && stock <= 0);
+                        final canAddMore = stock == null || qty < stock;
+                        final rawImgs = (p['images'] as List<dynamic>? ?? [])
+                            .map((e) => e.toString())
+                            .where((e) => e.isNotEmpty)
+                            .toList();
+                        final thumbUrl = rawImgs.isNotEmpty
+                            ? rawImgs.first
+                            : p['imageUrl']?.toString();
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                          child: AppCard(
+                            onTap: () => _openProductDetail(p),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: AppSpacing.sm,
+                            ),
+                            child: Row(
+                              children: [
+                                Stack(
+                                  children: [
+                                    Container(
+                                      width: 68,
+                                      height: 68,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        color: isVeg
+                                            ? AppColors.successContainer
+                                            : AppColors.errorContainer,
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0x140F172A),
+                                            blurRadius: 8,
+                                            offset: Offset(0, 3),
+                                          ),
+                                        ],
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: thumbUrl != null &&
+                                              thumbUrl.isNotEmpty
+                                          ? Image.network(
+                                              thumbUrl,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, _, _) => Icon(
+                                                isStarter
+                                                    ? Icons.tapas_rounded
+                                                    : Icons.dinner_dining_rounded,
+                                                color: isVeg
+                                                    ? AppColors.success
+                                                    : AppColors.error,
+                                                size: 28,
+                                              ),
+                                            )
+                                          : Icon(
+                                              isStarter
+                                                  ? Icons.tapas_rounded
+                                                  : Icons.dinner_dining_rounded,
+                                              color: isVeg
+                                                  ? AppColors.success
+                                                  : AppColors.error,
+                                              size: 28,
+                                            ),
+                                    ),
+                                    if (rawImgs.length > 1)
+                                      Positioned(
+                                        right: 4,
+                                        bottom: 4,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black87,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            '+${rawImgs.length - 1}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(width: AppSpacing.md),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              p['name']?.toString() ?? 'Dish',
+                                              style: Theme.of(
+                                                context,
+                                              ).textTheme.titleMedium,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          AppStatusBadge(
+                                            label: isStarter
+                                                ? context.tr('starter')
+                                                : context.tr('lunch_main'),
+                                            tone: isStarter
+                                                ? AppStatusTone.warning
+                                                : AppStatusTone.info,
+                                          ),
+                                        ],
+                                      ),
+                                      if (p['description'] != null) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          p['description'].toString(),
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.bodySmall,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        children: [
+                                          Text(
+                                            '$currency ${p['price'] ?? '0.00'}',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleSmall
+                                                ?.copyWith(
+                                                  color: AppColors.priceAccent,
+                                                ),
+                                          ),
+                                          if (isDisabled) ...[
+                                            const SizedBox(width: 8),
+                                            const AppStatusBadge(
+                                              label: 'Out of Stock',
+                                              tone: AppStatusTone.error,
+                                            ),
+                                          ] else if (stock != null) ...[
+                                            const SizedBox(width: 8),
+                                            AppStatusBadge(
+                                              label: '$stock left today',
+                                              tone: stock <= 3
+                                                  ? AppStatusTone.warning
+                                                  : AppStatusTone.success,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                if (isDisabled)
+                                  const AppButton(
+                                    label: 'Sold Out',
+                                    fullWidth: false,
+                                    onPressed: null,
+                                  )
+                                else if (qty == 0)
+                                  AppButton(
+                                    label: context.tr('add'),
+                                    fullWidth: false,
+                                    onPressed: () => _addToCart(p),
+                                  )
+                                else
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        icon: const Icon(Icons.add, size: 18),
+                                        onPressed: canAddMore
+                                            ? () => _addToCart(p)
+                                            : null,
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      Text(
+                                        '$qty',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleSmall,
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.remove,
+                                          size: 18,
+                                        ),
+                                        onPressed: () => _removeFromCart(id),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    if (_cartCount > 0) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      AppCard(
+                        borderColor: AppColors.primary,
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              'Active Order #${_activeOrder!['orderNumber'] ?? ''}',
-                              style: Theme.of(context).textTheme.titleSmall,
+                              'Your Order ($_cartCount items • $currency ${_cartTotal.toStringAsFixed(2)})',
+                              style: Theme.of(context).textTheme.titleMedium,
                             ),
-                            Text(
-                              'Status: ${_activeOrder!['status']} • $currency ${_activeOrder!['totalAmount']}',
+                            const SizedBox(height: AppSpacing.sm),
+                            AppTextField(
+                              controller: _nameCtrl,
+                              label: context.tr('your_name'),
+                              prefixIcon: Icons.person_outline,
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            AppTextField(
+                              controller: _phoneCtrl,
+                              label: context.tr('mobile_number'),
+                              prefixIcon: Icons.phone_outlined,
+                              keyboardType: TextInputType.phone,
+                              inputFormatters:
+                                  AppInputValidators.phoneFormatters,
+                              maxLength: 10,
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            AppTextField(
+                              controller: _notesCtrl,
+                              label: context.tr('kitchen_notes'),
+                              prefixIcon: Icons.note_outlined,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            AppButton(
+                              label: context.tr('place_order'),
+                              icon: Icons.check_circle_outline,
+                              onPressed: _placeOrder,
                             ),
                           ],
                         ),
                       ),
-                      if (_activeOrder!['status'] != 'PAID')
-                        AppButton(
-                          label: 'Pay from Mobile',
-                          icon: Icons.payment,
-                          fullWidth: false,
-                          onPressed: () => _payOrderFromMobile(_activeOrder!),
-                        ),
                     ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              Wrap(
-                spacing: AppSpacing.xs,
-                children: [
-                  ChoiceChip(
-                    label: Text('${context.tr('all')} (${_products.length})'),
-                    selected: _courseFilter == 'ALL',
-                    onSelected: (_) => setState(() => _courseFilter = 'ALL'),
-                  ),
-                  ChoiceChip(
-                    label: Text('${context.tr('starter')} (${starters.length})'),
-                    selected: _courseFilter == 'STARTER',
-                    onSelected: (_) =>
-                        setState(() => _courseFilter = 'STARTER'),
-                  ),
-                  ChoiceChip(
-                    label: Text('${context.tr('lunch_main')} (${mains.length})'),
-                    selected: _courseFilter == 'MAIN_COURSE',
-                    onSelected: (_) =>
-                        setState(() => _courseFilter = 'MAIN_COURSE'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              if (visibleProducts.isEmpty)
-                const AppEmptyState(
-                  icon: Icons.restaurant_menu_outlined,
-                  title: 'No dishes in this section',
-                  message: 'Switch between Starter and Lunch / Main Course.',
-                )
-              else
-                ...visibleProducts.map((p) {
-                  final id = p['id'].toString();
-                  final qty = (_cart[id]?['qty'] as int?) ?? 0;
-                  final isStarter = p['mealCourse'] == 'STARTER';
-                  final isVeg = p['dietaryType'] == 'VEG' ||
-                      p['dietaryType'] == 'VEGAN';
-                  final stock = (p['stockQuantity'] as num?)?.toInt();
-                  final isDisabled =
-                      p['isOutOfStock'] == true ||
-                      p['isAvailable'] == false ||
-                      (stock != null && stock <= 0);
-                  final canAddMore = stock == null || qty < stock;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: AppCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.sm,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: isVeg
-                                  ? AppColors.successContainer
-                                  : AppColors.errorContainer,
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 3,
-                              ),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x140F172A),
-                                  blurRadius: 8,
-                                  offset: Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            child: Icon(
-                              isStarter
-                                  ? Icons.tapas_rounded
-                                  : Icons.dinner_dining_rounded,
-                              color: isVeg
-                                  ? AppColors.success
-                                  : AppColors.error,
-                              size: 26,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        p['name']?.toString() ?? 'Dish',
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.titleMedium,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    AppStatusBadge(
-                                      label: isStarter
-                                          ? context.tr('starter')
-                                          : context.tr('lunch_main'),
-                                      tone: isStarter
-                                          ? AppStatusTone.warning
-                                          : AppStatusTone.info,
-                                    ),
-                                  ],
-                                ),
-                                if (p['description'] != null) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    p['description'].toString(),
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    Text(
-                                      '$currency ${p['price'] ?? '0.00'}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall
-                                          ?.copyWith(
-                                            color: AppColors.priceAccent,
-                                          ),
-                                    ),
-                                    if (isDisabled) ...[
-                                      const SizedBox(width: 8),
-                                      const AppStatusBadge(
-                                        label: 'Out of Stock',
-                                        tone: AppStatusTone.error,
-                                      ),
-                                    ] else if (stock != null) ...[
-                                      const SizedBox(width: 8),
-                                      AppStatusBadge(
-                                        label: '$stock left today',
-                                        tone: stock <= 3
-                                            ? AppStatusTone.warning
-                                            : AppStatusTone.success,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          if (isDisabled)
-                            const AppButton(
-                              label: 'Sold Out',
-                              fullWidth: false,
-                              onPressed: null,
-                            )
-                          else if (qty == 0)
-                            AppButton(
-                              label: context.tr('add'),
-                              fullWidth: false,
-                              onPressed: () => _addToCart(p),
-                            )
-                          else
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: const Icon(Icons.add, size: 18),
-                                  onPressed: canAddMore
-                                      ? () => _addToCart(p)
-                                      : null,
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                Text(
-                                  '$qty',
-                                  style: Theme.of(
-                                    context,
-                                  ).textTheme.titleSmall,
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.remove, size: 18),
-                                  onPressed: () => _removeFromCart(id),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              if (_cartCount > 0) ...[
-                const SizedBox(height: AppSpacing.md),
-                AppCard(
-                  borderColor: AppColors.primary,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                    if (_hotelHistory.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.lg),
                       Text(
-                        'Your Order ($_cartCount items • $currency ${_cartTotal.toStringAsFixed(2)})',
+                        'Past Orders at This Hotel',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: AppSpacing.sm),
-                      AppTextField(
-                        controller: _nameCtrl,
-                        label: context.tr('your_name'),
-                        prefixIcon: Icons.person_outline,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      AppTextField(
-                        controller: _phoneCtrl,
-                        label: context.tr('mobile_number'),
-                        prefixIcon: Icons.phone_outlined,
-                        keyboardType: TextInputType.phone,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      AppTextField(
-                        controller: _notesCtrl,
-                        label: context.tr('kitchen_notes'),
-                        prefixIcon: Icons.note_outlined,
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      AppButton(
-                        label: context.tr('place_order'),
-                        icon: Icons.check_circle_outline,
-                        onPressed: _placeOrder,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              if (_hotelHistory.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.lg),
-                Text(
-                  'Past Orders at This Hotel',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                ..._hotelHistory.map((h) {
-                  final paid = h['status'] == 'PAID';
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                    child: AppCard(
-                      child: ListTile(
-                        title: Text('#${h['orderNumber']} • ${h['tableLabel']}'),
-                        subtitle: Text('$currency ${h['totalAmount']}'),
-                        trailing: paid
-                            ? const AppStatusBadge(
-                                label: 'PAID',
-                                tone: AppStatusTone.success,
-                              )
-                            : AppButton(
-                                label: 'Pay Now',
-                                fullWidth: false,
-                                onPressed: () => _payOrderFromMobile({
-                                  'id': h['orderId'],
-                                  'orderNumber': h['orderNumber'],
-                                  'totalAmount': h['totalAmount'],
-                                }),
+                      ..._hotelHistory.map((h) {
+                        final paid = h['status'] == 'PAID';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                          child: AppCard(
+                            child: ListTile(
+                              title: Text(
+                                '#${h['orderNumber']} • ${h['tableLabel']}',
                               ),
-                      ),
-                    ),
-                  );
-                }),
-              ],
-            ],
+                              subtitle: Text('$currency ${h['totalAmount']}'),
+                              trailing: paid
+                                  ? const AppStatusBadge(
+                                      label: 'PAID',
+                                      tone: AppStatusTone.success,
+                                    )
+                                  : AppButton(
+                                      label: 'Pay Now',
+                                      fullWidth: false,
+                                      onPressed: () => _payOrderFromMobile({
+                                        'id': h['orderId'],
+                                        'orderNumber': h['orderNumber'],
+                                        'totalAmount': h['totalAmount'],
+                                      }),
+                                    ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
-    ),
         ],
       ),
     );

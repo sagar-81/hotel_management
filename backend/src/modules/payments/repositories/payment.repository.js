@@ -6,6 +6,7 @@ const {
   PaymentWebhookEvent,
   Receipt,
 } = require('../../../database/models');
+const { normalizePagination } = require('../../../core/utils/pagination');
 
 class PaymentRepository {
   async findByIdempotencyKey(idempotencyKey) {
@@ -62,11 +63,12 @@ class PaymentRepository {
     if (options.status) {
       where.status = options.status;
     }
+    const { limit, offset } = normalizePagination(options);
 
     return PaymentTransaction.findAndCountAll({
       where,
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }
@@ -77,14 +79,15 @@ class PaymentRepository {
     if (options.status) where.status = options.status;
     if (options.transactionType) where.transactionType = options.transactionType;
     if (options.gateway) where.gateway = options.gateway;
+    const { limit, offset } = normalizePagination(options);
 
     return PaymentTransaction.findAndCountAll({
       where,
       include: [
         { model: Hotel, as: 'hotel', attributes: ['id', 'name', 'hotelCode'] },
       ],
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }

@@ -34,7 +34,7 @@ module.exports = {
       currency: {
         type: Sequelize.STRING(3),
         allowNull: false,
-        defaultValue: 'USD',
+        defaultValue: 'INR',
       },
       tax_rate: {
         type: Sequelize.DECIMAL(5, 2),

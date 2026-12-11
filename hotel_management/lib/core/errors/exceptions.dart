@@ -31,3 +31,8 @@ class CacheException extends AppException {
 class ValidationException extends AppException {
   const ValidationException(super.message) : super(statusCode: 400);
 }
+
+String formatErrorMessage(Object error) {
+  if (error is AppException) return error.message;
+  return error.toString();
+}

@@ -12,6 +12,7 @@ const {
   SupportMessage,
   SupportTicket,
 } = require('../../../database/models');
+const { normalizePagination } = require('../../../core/utils/pagination');
 
 const PLATFORM_CONTACT_KEY = 'platform_contact';
 
@@ -77,10 +78,11 @@ class SupportRepository {
   }
 
   async findFeedbackByHotel(hotelId, options) {
+    const { limit, offset } = normalizePagination(options);
     return CustomerFeedback.findAndCountAll({
       where: { hotelId },
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }
@@ -106,11 +108,12 @@ class SupportRepository {
     if (options.status) {
       where.status = options.status;
     }
+    const { limit, offset } = normalizePagination(options);
 
     return SupportTicket.findAndCountAll({
       where,
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['lastMessageAt', 'DESC']],
     });
   }
@@ -120,14 +123,15 @@ class SupportRepository {
     if (options.status) {
       where.status = options.status;
     }
+    const { limit, offset } = normalizePagination(options);
 
     return SupportTicket.findAndCountAll({
       where,
       include: [
         { model: Hotel, as: 'hotel', attributes: ['id', 'name', 'hotelCode'] },
       ],
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['lastMessageAt', 'DESC']],
     });
   }

@@ -36,14 +36,17 @@ class OrderRepository {
       where.orderNumber = { [Op.like]: `%${options.search}%` };
     }
 
+    const page = Math.max(1, Number.parseInt(options.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(options.limit, 10) || 20));
+
     return Order.findAndCountAll({
       where,
       include: [
         { model: OrderItem, as: 'items' },
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
       ],
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset: (page - 1) * limit,
       order: [['createdAt', 'DESC']],
     });
   }
@@ -76,6 +79,9 @@ class OrderRepository {
       where.orderNumber = { [Op.like]: `%${options.search}%` };
     }
 
+    const page = Math.max(1, Number.parseInt(options.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(options.limit, 10) || 20));
+
     return Order.findAndCountAll({
       where,
       include: [
@@ -83,8 +89,8 @@ class OrderRepository {
         { model: OrderItem, as: 'items' },
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
       ],
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset: (page - 1) * limit,
       order: [['createdAt', 'DESC']],
     });
   }

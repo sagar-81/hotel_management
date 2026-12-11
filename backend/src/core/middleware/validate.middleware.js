@@ -28,7 +28,11 @@ function validateRequest(schemas) {
           });
         });
       } else {
-        req.query = result.data;
+        Object.defineProperty(req, 'query', {
+          value: result.data,
+          writable: true,
+          configurable: true,
+        });
       }
     }
 

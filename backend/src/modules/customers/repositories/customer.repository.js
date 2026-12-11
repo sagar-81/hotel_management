@@ -10,6 +10,7 @@ const {
   ProductRating,
   QrCode,
 } = require('../../../database/models');
+const { normalizePagination } = require('../../../core/utils/pagination');
 
 class CustomerRepository {
   async findActiveQrByToken(publicToken) {
@@ -156,6 +157,8 @@ class CustomerRepository {
       orConditions.push({ customerPhone: normalizedPhone });
     }
 
+    const { limit, offset } = normalizePagination(options);
+
     return Order.findAndCountAll({
       where: { [Op.or]: orConditions },
       include: [
@@ -163,8 +166,8 @@ class CustomerRepository {
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
         { model: Hotel, as: 'hotel', attributes: ['id', 'name', 'slug', 'currency'] },
       ],
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }

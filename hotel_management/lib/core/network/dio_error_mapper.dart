@@ -42,11 +42,46 @@ abstract final class DioErrorMapper {
 
   static String? _extractMessage(dynamic data) {
     if (data is Map<String, dynamic>) {
+      final errors = data['errors'];
+      if (errors is List && errors.isNotEmpty) {
+        final details = errors
+            .map((e) {
+              if (e is Map) {
+                final field = e['field']?.toString() ?? '';
+                final msg = e['message']?.toString() ?? '';
+                if (field.isNotEmpty && msg.isNotEmpty) {
+                  return '${_prettifyField(field)}: $msg';
+                }
+                if (msg.isNotEmpty) return msg;
+              }
+              return e.toString();
+            })
+            .where((s) => s.trim().isNotEmpty)
+            .toList();
+        if (details.isNotEmpty) {
+          return details.join('\n');
+        }
+      }
+
       final message = data['message'];
       if (message is String && message.trim().isNotEmpty) {
         return message.trim();
       }
     }
     return null;
+  }
+
+  static String _prettifyField(String field) {
+    final cleaned = field.replaceFirst(RegExp(r'^(body|query|params)\.'), '');
+    const map = {
+      'vendorUser.password': 'Vendor Password',
+      'vendorUser.email': 'Vendor Email',
+      'vendorUser.fullName': 'Vendor Name',
+      'ownerEmail': 'Owner Email',
+      'ownerName': 'Owner Name',
+      'slug': 'Hotel Slug',
+      'name': 'Name',
+    };
+    return map[cleaned] ?? cleaned;
   }
 }

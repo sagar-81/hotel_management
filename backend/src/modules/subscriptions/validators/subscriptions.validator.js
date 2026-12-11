@@ -26,9 +26,9 @@ const createPlanSchema = z.object({
   trialDays: z.coerce.number().int().min(0).max(365).default(0),
   durationDays: z.coerce.number().int().min(1).max(3650).optional().nullable(),
   maxHotels: z.coerce.number().int().min(1).default(1),
-  maxMenuItems: z.coerce.number().int().min(1).default(25),
-  maxStaffAccounts: z.coerce.number().int().min(0).default(2),
-  maxTables: z.coerce.number().int().min(1).default(5),
+  maxMenuItems: z.coerce.number().int().min(1).default(10),
+  maxStaffAccounts: z.coerce.number().int().min(0).default(1),
+  maxTables: z.coerce.number().int().min(1).default(2),
   features: z.record(z.boolean()).default({}),
   isActive: z.boolean().default(true),
 });

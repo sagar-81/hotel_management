@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 
@@ -18,6 +19,8 @@ class AppTextField extends StatefulWidget {
     this.onFieldSubmitted,
     this.enabled = true,
     this.maxLines = 1,
+    this.inputFormatters,
+    this.maxLength,
   });
 
   final String label;
@@ -32,6 +35,8 @@ class AppTextField extends StatefulWidget {
   final ValueChanged<String>? onFieldSubmitted;
   final bool enabled;
   final int maxLines;
+  final List<TextInputFormatter>? inputFormatters;
+  final int? maxLength;
 
   @override
   State<AppTextField> createState() => _AppTextFieldState();
@@ -66,7 +71,10 @@ class _AppTextFieldState extends State<AppTextField> {
           validator: widget.validator,
           onFieldSubmitted: widget.onFieldSubmitted,
           maxLines: widget.isPassword ? 1 : widget.maxLines,
+          inputFormatters: widget.inputFormatters,
+          maxLength: widget.maxLength,
           decoration: InputDecoration(
+            counterText: widget.maxLength != null ? '' : null,
             hintText: widget.hintText,
             prefixIcon: widget.prefixIcon != null
                 ? Icon(widget.prefixIcon, color: AppColors.textSecondary)

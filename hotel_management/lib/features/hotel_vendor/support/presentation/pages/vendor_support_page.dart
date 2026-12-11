@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
@@ -64,6 +65,14 @@ class _VendorSupportPageState extends State<VendorSupportPage> {
           _faqs = faqs;
           _feedbackList = feedback;
         });
+      }
+    } catch (_) {}
+
+    try {
+      final policies = await _ds.fetchVendorPolicies();
+      if (mounted) {
+        _termsCtrl.text = policies.termsAndConditions ?? '';
+        _privacyCtrl.text = policies.privacyPolicy ?? '';
       }
     } catch (_) {}
   }
@@ -191,6 +200,119 @@ class _VendorSupportPageState extends State<VendorSupportPage> {
     );
   }
 
+  Future<void> _showEditFaqDialog(HotelFaqItem faq) async {
+    final qCtrl = TextEditingController(text: faq.question);
+    final aCtrl = TextEditingController(text: faq.answer);
+    String? dialogErr;
+    bool saving = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Edit FAQ'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (dialogErr != null) ...[
+                  Text(
+                    dialogErr!,
+                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                ],
+                AppTextField(controller: qCtrl, label: 'Question *'),
+                const SizedBox(height: AppSpacing.sm),
+                AppTextField(
+                  controller: aCtrl,
+                  label: 'Answer *',
+                  maxLines: 3,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (qCtrl.text.trim().isEmpty ||
+                          aCtrl.text.trim().isEmpty) {
+                        setDialogState(
+                          () => dialogErr = 'Question and Answer are required.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        dialogErr = null;
+                      });
+                      try {
+                        await _ds.updateVendorFaq(faq.id, {
+                          'question': qCtrl.text.trim(),
+                          'answer': aCtrl.text.trim(),
+                        });
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        await _loadAll();
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            dialogErr = formatErrorMessage(e);
+                          });
+                        }
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    qCtrl.dispose();
+    aCtrl.dispose();
+  }
+
+  Future<void> _confirmDeleteFaq(HotelFaqItem faq) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete FAQ?'),
+        content: Text('Delete "${faq.question}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _ds.deleteVendorFaq(faq.id);
+      await _loadAll();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    }
+  }
+
   Widget _buildFaqsFeedbackTab() {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -231,6 +353,24 @@ class _VendorSupportPageState extends State<VendorSupportPage> {
                 child: ListTile(
                   title: Text(f.question),
                   subtitle: Text(f.answer),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined),
+                        tooltip: 'Edit FAQ',
+                        onPressed: () => _showEditFaqDialog(f),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        tooltip: 'Delete FAQ',
+                        onPressed: () => _confirmDeleteFaq(f),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -277,14 +417,24 @@ class _VendorSupportPageState extends State<VendorSupportPage> {
               label: 'Save Hotel Policies',
               fullWidth: false,
               onPressed: () async {
-                await _ds.updateVendorPolicies({
-                  'termsAndConditions': _termsCtrl.text.trim(),
-                  'privacyPolicy': _privacyCtrl.text.trim(),
-                });
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Policies updated')),
-                  );
+                try {
+                  final saved = await _ds.updateVendorPolicies({
+                    'termsAndConditions': _termsCtrl.text.trim(),
+                    'privacyPolicy': _privacyCtrl.text.trim(),
+                  });
+                  if (mounted) {
+                    _termsCtrl.text = saved.termsAndConditions ?? '';
+                    _privacyCtrl.text = saved.privacyPolicy ?? '';
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Policies updated')),
+                    );
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(formatErrorMessage(e))),
+                    );
+                  }
                 }
               },
             ),

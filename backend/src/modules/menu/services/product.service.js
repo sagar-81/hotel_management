@@ -1,5 +1,6 @@
 const { BadRequestError, NotFoundError } = require('../../../core/errors/AppError');
 const { buildPaginationMeta } = require('../../../core/utils/response');
+const { assertProductLimit } = require('../../../core/utils/planLimits');
 const { getSocketIO } = require('../../../realtime/socket');
 const { categoryRepository } = require('../../categories/repositories/category.repository');
 const { productRepository } = require('../repositories/product.repository');
@@ -30,6 +31,8 @@ class ProductService {
   }
 
   async createProduct(hotelId, input) {
+    await assertProductLimit(hotelId, 1);
+
     const category = await this.catRepo.findByIdAndHotel(
       input.categoryId,
       hotelId,
@@ -38,15 +41,24 @@ class ProductService {
       throw new BadRequestError('Category does not belong to this hotel');
     }
 
+    const images = Array.isArray(input.images)
+      ? input.images
+      : input.imageUrl
+        ? [input.imageUrl]
+        : [];
+    const primaryImage = images.length > 0 ? images[0] : (input.imageUrl ?? null);
+
     return this.repo.create({
       hotelId,
       categoryId: input.categoryId,
       name: input.name,
       description: input.description ?? null,
       dietaryType: input.dietaryType,
+      mealCourse: input.mealCourse,
       spiceLevel: input.spiceLevel ?? null,
       price: input.price,
-      imageUrl: input.imageUrl ?? null,
+      imageUrl: primaryImage,
+      images,
       preparationVideoUrl: input.preparationVideoUrl ?? null,
       ingredients: input.ingredients ?? [],
       showIngredients: input.showIngredients ?? true,
@@ -79,6 +91,10 @@ class ProductService {
     }
 
     const payload = { ...input };
+    if (Array.isArray(payload.images)) {
+      payload.imageUrl =
+        payload.images.length > 0 ? payload.images[0] : (payload.imageUrl ?? null);
+    }
     if (payload.stockQuantity !== undefined) {
       if (payload.stockQuantity === null) {
         payload.isOutOfStock = false;

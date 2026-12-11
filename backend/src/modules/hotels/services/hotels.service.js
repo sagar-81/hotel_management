@@ -4,7 +4,31 @@ const { HotelStatus, UserRole } = require('../../../core/constants/roles');
 const { ConflictError, NotFoundError } = require('../../../core/errors/AppError');
 const { hashPassword } = require('../../../core/utils/password');
 const { buildPaginationMeta } = require('../../../core/utils/response');
-const { RefreshToken, sequelize, User } = require('../../../database/models');
+const {
+  Category,
+  CustomerFeedback,
+  DiningTable,
+  HotelFaq,
+  HotelFeatureOverride,
+  HotelPaymentGatewayConfig,
+  HotelUser,
+  Notification,
+  Order,
+  OrderItem,
+  PaymentTransaction,
+  PaymentWebhookEvent,
+  Product,
+  ProductRating,
+  QrCode,
+  Receipt,
+  RefreshToken,
+  sequelize,
+  Subscription,
+  SubscriptionHistory,
+  SupportMessage,
+  SupportTicket,
+  User,
+} = require('../../../database/models');
 const { subscriptionsService } = require('../../subscriptions/services/subscriptions.service');
 const { toHotelDto } = require('../dto/hotels.dto');
 const { hotelsRepository } = require('../repositories/hotels.repository');
@@ -18,19 +42,26 @@ class HotelsService {
     this.repo = repo;
   }
 
-  async listHotels(query) {
+  async listHotels(query = {}) {
+    const page = Number(query.page || 1);
+    const limit = Number(query.limit || 20);
+    const sortOrder =
+      String(query.sortOrder || 'DESC').toUpperCase() === 'ASC'
+        ? 'ASC'
+        : 'DESC';
+
     const { rows, count } = await this.repo.findAll({
-      page: query.page,
-      limit: query.limit,
+      page,
+      limit,
       search: query.search,
       status: query.status,
-      sortBy: query.sortBy,
-      sortOrder: query.sortOrder.toUpperCase() === 'ASC' ? 'ASC' : 'DESC',
+      sortBy: query.sortBy || 'createdAt',
+      sortOrder,
     });
 
     return {
       items: rows.map(toHotelDto),
-      meta: buildPaginationMeta(query.page, query.limit, count),
+      meta: buildPaginationMeta(page, limit, count),
     };
   }
 
@@ -194,6 +225,72 @@ class HotelsService {
       vendorEmail: vendor.email,
       passwordReset: true,
     };
+  }
+
+  async deleteHotelPermanently(id) {
+    const hotel = await this.repo.findById(id);
+    if (!hotel) {
+      throw new NotFoundError('Hotel not found');
+    }
+
+    return sequelize.transaction(async (transaction) => {
+      const memberships = await HotelUser.findAll({
+        where: { hotelId: id },
+        attributes: ['userId'],
+        transaction,
+      });
+      const candidateUserIds = [
+        ...new Set(memberships.map((m) => m.userId).filter(Boolean)),
+      ];
+
+      await OrderItem.destroy({ where: { hotelId: id }, transaction });
+      await Order.destroy({ where: { hotelId: id }, transaction });
+      await ProductRating.destroy({ where: { hotelId: id }, transaction });
+      await Product.destroy({ where: { hotelId: id }, transaction });
+      await Category.destroy({ where: { hotelId: id }, transaction });
+      await QrCode.destroy({ where: { hotelId: id }, transaction });
+      await DiningTable.destroy({ where: { hotelId: id }, transaction });
+      await Receipt.destroy({ where: { hotelId: id }, transaction });
+      await PaymentTransaction.destroy({ where: { hotelId: id }, transaction });
+      await PaymentWebhookEvent.destroy({ where: { hotelId: id }, transaction });
+      await HotelPaymentGatewayConfig.destroy({ where: { hotelId: id }, transaction });
+      await SubscriptionHistory.destroy({ where: { hotelId: id }, transaction });
+      await Subscription.destroy({ where: { hotelId: id }, transaction });
+      await HotelFeatureOverride.destroy({ where: { hotelId: id }, transaction });
+      await SupportMessage.destroy({ where: { hotelId: id }, transaction });
+      await SupportTicket.destroy({ where: { hotelId: id }, transaction });
+      await CustomerFeedback.destroy({ where: { hotelId: id }, transaction });
+      await HotelFaq.destroy({ where: { hotelId: id }, transaction });
+      await Notification.destroy({ where: { hotelId: id }, transaction });
+      await HotelUser.destroy({ where: { hotelId: id }, transaction });
+
+      let deletedUsersCount = 0;
+      if (candidateUserIds.length > 0) {
+        for (const userId of candidateUserIds) {
+          const remainingMemberships = await HotelUser.count({
+            where: { userId },
+            transaction,
+          });
+          if (remainingMemberships > 0) continue;
+
+          const user = await User.findByPk(userId, { transaction });
+          if (!user || user.role === UserRole.ADMIN) continue;
+
+          await RefreshToken.destroy({ where: { userId }, transaction });
+          await user.destroy({ transaction });
+          deletedUsersCount += 1;
+        }
+      }
+
+      const hotelName = hotel.name;
+      await hotel.destroy({ transaction });
+
+      return {
+        id,
+        name: hotelName,
+        deletedUsersCount,
+      };
+    });
   }
 }
 

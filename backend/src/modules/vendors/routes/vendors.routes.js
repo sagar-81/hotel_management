@@ -1,5 +1,10 @@
+const crypto = require('crypto');
+const fs = require('fs/promises');
+const path = require('path');
 const { Router } = require('express');
 const { UserRole } = require('../../../core/constants/roles');
+const { ValidationError } = require('../../../core/errors/AppError');
+const { sendCreated } = require('../../../core/utils/response');
 const {
   authenticate,
   authorizeRoles,
@@ -110,6 +115,54 @@ router.get(
   requireTenantAccess({ paramKey: 'hotelId' }),
   (req, res, next) => vendorsController.getScopedHotel(req, res, next),
 );
+
+const ALLOWED_IMAGE_EXT = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+router.post('/uploads/image', async (req, res, next) => {
+  try {
+    const mimeType = String(req.body?.mimeType || '').toLowerCase();
+    const ext = ALLOWED_IMAGE_EXT[mimeType];
+    if (!ext) {
+      throw new ValidationError(
+        'Only JPG, PNG, WEBP, or GIF images are supported.',
+      );
+    }
+
+    const rawBase64 = String(req.body?.dataBase64 || '').replace(
+      /^data:image\/\w+;base64,/,
+      '',
+    );
+    if (!rawBase64) {
+      throw new ValidationError('Image data is required.');
+    }
+
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+      throw new ValidationError('Image size must be between 1 byte and 5 MB.');
+    }
+
+    const uploadsDir = path.resolve(__dirname, '../../../../uploads/products');
+    await fs.mkdir(uploadsDir, { recursive: true });
+    const fileName = `${crypto.randomUUID()}.${ext}`;
+    await fs.writeFile(path.join(uploadsDir, fileName), buffer);
+
+    const publicPath = `/uploads/products/${fileName}`;
+    const fullUrl = `${req.protocol}://${req.get('host')}${publicPath}`;
+    sendCreated(
+      res,
+      { url: fullUrl, path: publicPath, fileName },
+      'Image uploaded successfully',
+    );
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.use('/categories', categoryRoutes);
 router.use('/products', productRoutes);

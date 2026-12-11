@@ -301,6 +301,55 @@ class AdminController {
       next(error);
     }
   }
+
+  async deleteHotel(req, res, next) {
+    try {
+      const result = await hotelsService.deleteHotelPermanently(
+        String(req.params.id),
+      );
+      await auditLogsService.record({
+        ...buildAuditMeta(req),
+        action: 'HOTEL_DELETED',
+        targetType: 'HOTEL',
+        targetId: result.id,
+        newValue: {
+          name: result.name,
+          deletedUsersCount: result.deletedUsersCount,
+        },
+      });
+      sendSuccess(res, result, 'Hotel and associated users deleted permanently');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async listUsers(req, res, next) {
+    try {
+      const result = await adminService.listUsers(req.query);
+      sendSuccess(res, result.items, 'Users retrieved successfully', result.meta);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteUser(req, res, next) {
+    try {
+      const result = await adminService.deleteUser(
+        String(req.params.id),
+        req.user?.id,
+      );
+      await auditLogsService.record({
+        ...buildAuditMeta(req),
+        action: 'USER_DELETED',
+        targetType: 'USER',
+        targetId: result.id,
+        newValue: { email: result.email, role: result.role },
+      });
+      sendSuccess(res, result, 'User deleted permanently');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 const adminController = new AdminController();

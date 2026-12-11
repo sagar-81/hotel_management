@@ -144,6 +144,12 @@ router.patch(
   (req, res, next) => adminController.archiveHotel(req, res, next),
 );
 
+router.delete(
+  '/hotels/:id',
+  validateRequest({ params: uuidParamSchema }),
+  (req, res, next) => adminController.deleteHotel(req, res, next),
+);
+
 router.post(
   '/hotels/:id/reset-vendor-password',
   validateRequest({ params: uuidParamSchema, body: resetVendorPasswordSchema }),
@@ -336,6 +342,17 @@ router.get(
   '/hotels/:id/tables/:tableId/qr/download',
   validateRequest({ params: hotelTableParamsSchema }),
   (req, res, next) => adminController.downloadHotelTableQr(req, res, next),
+);
+
+// User management
+router.get('/users', (req, res, next) =>
+  adminController.listUsers(req, res, next),
+);
+
+router.delete(
+  '/users/:id',
+  validateRequest({ params: uuidParamSchema }),
+  (req, res, next) => adminController.deleteUser(req, res, next),
 );
 
 module.exports = { adminRoutes: router };

@@ -57,6 +57,15 @@ class SupportRemoteDataSource {
     );
   }
 
+  Future<HotelPoliciesInfo> fetchVendorPolicies() async {
+    final res = await _apiClient.get<Map<String, dynamic>>(
+      ApiEndpoints.vendorPolicies,
+    );
+    return HotelPoliciesInfo.fromJson(
+      res.data?['data'] as Map<String, dynamic>? ?? {},
+    );
+  }
+
   Future<HotelPoliciesInfo> updateVendorPolicies(
     Map<String, dynamic> payload,
   ) async {
@@ -97,6 +106,25 @@ class SupportRemoteDataSource {
     );
     return HotelFaqItem.fromJson(
       res.data?['data'] as Map<String, dynamic>? ?? {},
+    );
+  }
+
+  Future<HotelFaqItem> updateVendorFaq(
+    String faqId,
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _apiClient.put<Map<String, dynamic>>(
+      '${ApiEndpoints.vendorFaqs}/$faqId',
+      data: payload,
+    );
+    return HotelFaqItem.fromJson(
+      res.data?['data'] as Map<String, dynamic>? ?? {},
+    );
+  }
+
+  Future<void> deleteVendorFaq(String faqId) async {
+    await _apiClient.delete<Map<String, dynamic>>(
+      '${ApiEndpoints.vendorFaqs}/$faqId',
     );
   }
 

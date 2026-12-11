@@ -6,6 +6,7 @@ const {
   SubscriptionHistory,
   SubscriptionPlan,
 } = require('../../../database/models');
+const { normalizePagination } = require('../../../core/utils/pagination');
 
 class SubscriptionsRepository {
   async findAllPlans(options) {
@@ -26,10 +27,12 @@ class SubscriptionsRepository {
       ];
     }
 
+    const { limit, offset } = normalizePagination(options);
+
     return SubscriptionPlan.findAndCountAll({
       where,
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['monthlyPrice', 'ASC']],
     });
   }
@@ -73,14 +76,16 @@ class SubscriptionsRepository {
       where.expiresAt = { [Op.between]: [now, soon] };
     }
 
+    const { limit, offset } = normalizePagination(options);
+
     return Subscription.findAndCountAll({
       where,
       include: [
         { model: SubscriptionPlan, as: 'plan' },
         { model: Hotel, as: 'hotel', attributes: ['id', 'name', 'hotelCode', 'status'] },
       ],
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }
@@ -117,10 +122,11 @@ class SubscriptionsRepository {
   }
 
   async findHotelHistory(hotelId, options) {
+    const { limit, offset } = normalizePagination(options);
     return SubscriptionHistory.findAndCountAll({
       where: { hotelId },
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }

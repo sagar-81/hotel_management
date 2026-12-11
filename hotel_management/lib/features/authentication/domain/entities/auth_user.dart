@@ -8,6 +8,7 @@ class AuthUser extends Equatable {
     required this.fullName,
     required this.email,
     required this.role,
+    this.phone,
     this.hotelId,
     this.hotelName,
   });
@@ -16,9 +17,18 @@ class AuthUser extends Equatable {
   final String fullName;
   final String email;
   final UserRole role;
+  final String? phone;
   final String? hotelId;
   final String? hotelName;
 
   @override
-  List<Object?> get props => [id, fullName, email, role, hotelId, hotelName];
+  List<Object?> get props => [
+    id,
+    fullName,
+    email,
+    role,
+    phone,
+    hotelId,
+    hotelName,
+  ];
 }

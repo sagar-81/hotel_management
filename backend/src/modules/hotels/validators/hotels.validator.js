@@ -37,7 +37,7 @@ const createHotelSchema = z.object({
   logoUrl: z.string().trim().url().max(512).optional().nullable(),
   coverImageUrl: z.string().trim().url().max(512).optional().nullable(),
   category: z.string().trim().max(80).optional().nullable(),
-  currency: z.string().trim().length(3).toUpperCase().default('USD'),
+  currency: z.string().trim().length(3).toUpperCase().default('INR'),
   taxRate: z
     .string()
     .regex(/^\d{1,3}(\.\d{1,2})?$/, 'Tax rate must be a valid decimal (e.g. 8.50)')

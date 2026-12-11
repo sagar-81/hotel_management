@@ -100,6 +100,15 @@ class AppRouterDelegate extends RouterDelegate<Uri>
     return redirect ?? rawPath;
   }
 
+  String _pageKeyForPath(String path, AuthState state) {
+    if (state is AuthAuthenticated) {
+      if (AppRoutes.isAdminRoute(path)) return 'admin-shell';
+      if (AppRoutes.isVendorRoute(path)) return 'vendor-shell';
+      if (AppRoutes.isCustomerRoute(path)) return 'customer-shell';
+    }
+    return path;
+  }
+
   @override
   Widget build(BuildContext context) {
     final path = _effectivePath();
@@ -109,7 +118,12 @@ class AppRouterDelegate extends RouterDelegate<Uri>
 
     return Navigator(
       key: navigatorKey,
-      pages: [MaterialPage<void>(key: ValueKey<String>(path), child: screen)],
+      pages: [
+        MaterialPage<void>(
+          key: ValueKey<String>(_pageKeyForPath(path, state)),
+          child: screen,
+        ),
+      ],
       onDidRemovePage: (page) {},
     );
   }

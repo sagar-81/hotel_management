@@ -25,6 +25,12 @@ function toPublicProductDto(product) {
     price: String(product.price),
     mealCourse: product.mealCourse || 'MAIN_COURSE',
     imageUrl: product.imageUrl ?? null,
+    images:
+      Array.isArray(product.images) && product.images.length > 0
+        ? product.images
+        : product.imageUrl
+          ? [product.imageUrl]
+          : [],
     preparationVideoUrl: product.showVideo
       ? product.preparationVideoUrl ?? null
       : null,

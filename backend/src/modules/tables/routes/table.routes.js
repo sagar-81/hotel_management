@@ -37,6 +37,12 @@ router.put(
   (req, res, next) => tableController.update(req, res, next),
 );
 
+router.delete(
+  '/:id',
+  validateRequest({ params: uuidParamSchema }),
+  (req, res, next) => tableController.delete(req, res, next),
+);
+
 router.get(
   '/:id/qr',
   validateRequest({ params: uuidParamSchema }),

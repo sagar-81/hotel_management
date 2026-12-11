@@ -14,10 +14,12 @@ class OrderService {
     this.repo = repo;
   }
 
-  async listVendorOrders(hotelId, query) {
+  async listVendorOrders(hotelId, query = {}) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
     const { rows, count } = await this.repo.findAllByHotel(hotelId, {
-      page: query.page,
-      limit: query.limit,
+      page,
+      limit,
       status: query.status,
       tableId: query.tableId,
       dateFilter: query.dateFilter,
@@ -28,14 +30,16 @@ class OrderService {
 
     return {
       items: rows,
-      meta: buildPaginationMeta(query.page, query.limit, count),
+      meta: buildPaginationMeta(page, limit, count),
     };
   }
 
-  async listAdminOrders(query) {
+  async listAdminOrders(query = {}) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
     const { rows, count } = await this.repo.findAllAdmin({
-      page: query.page,
-      limit: query.limit,
+      page,
+      limit,
       hotelId: query.hotelId,
       status: query.status,
       tableId: query.tableId,
@@ -45,7 +49,7 @@ class OrderService {
 
     return {
       items: rows,
-      meta: buildPaginationMeta(query.page, query.limit, count),
+      meta: buildPaginationMeta(page, limit, count),
     };
   }
 

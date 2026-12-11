@@ -1,4 +1,5 @@
 const { Notification } = require('../../../database/models');
+const { normalizePagination } = require('../../../core/utils/pagination');
 
 class NotificationRepository {
   async create(data, transaction) {
@@ -11,10 +12,12 @@ class NotificationRepository {
       where.isRead = options.isRead;
     }
 
+    const { limit, offset } = normalizePagination(options);
+
     return Notification.findAndCountAll({
       where,
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }

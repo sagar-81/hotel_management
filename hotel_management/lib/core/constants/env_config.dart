@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Supported runtime environments.
 enum Environment { dev, prod }
 
@@ -17,9 +19,10 @@ class EnvConfig {
         : Environment.dev;
 
     const customBaseUrl = String.fromEnvironment('API_BASE_URL');
+    final devHost = kIsWeb ? 'localhost' : '192.168.31.19';
     final defaultBaseUrl = environment == Environment.prod
         ? 'https://api.hotelflow.example.com/v1'
-        : 'http://localhost:3000/api/v1';
+        : 'http://$devHost:3000/api/v1';
 
     return EnvConfig(
       environment: environment,

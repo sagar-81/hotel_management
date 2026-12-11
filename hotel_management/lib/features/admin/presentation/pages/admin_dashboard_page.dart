@@ -146,13 +146,13 @@ class _DashboardContent extends StatelessWidget {
           children: [
             _MetricCard(
               label: 'Monthly Revenue',
-              value: '\$${summary.monthlyRevenue}',
+              value: '₹${summary.monthlyRevenue}',
               icon: Icons.payments_outlined,
               color: AppColors.success,
             ),
             _MetricCard(
               label: 'Subscription Revenue',
-              value: '\$${summary.subscriptionRevenue}',
+              value: '₹${summary.subscriptionRevenue}',
               icon: Icons.workspace_premium_outlined,
               color: AppColors.primary,
             ),

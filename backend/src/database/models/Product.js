@@ -64,6 +64,11 @@ Product.init(
       allowNull: true,
       field: 'image_url',
     },
+    images: {
+      type: DataTypes.JSON,
+      allowNull: false,
+      defaultValue: [],
+    },
     preparationVideoUrl: {
       type: DataTypes.STRING(512),
       allowNull: true,

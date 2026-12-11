@@ -50,6 +50,33 @@ class AdminRemoteDataSource {
     return AdminHotelItem.fromJson(data);
   }
 
+  Future<Map<String, dynamic>> deleteHotel(String hotelId) async {
+    final response = await _apiClient.delete<Map<String, dynamic>>(
+      '${ApiEndpoints.adminHotels}/$hotelId',
+    );
+    return response.data?['data'] as Map<String, dynamic>? ?? {};
+  }
+
+  Future<List<Map<String, dynamic>>> fetchUsers({
+    String? role,
+    String? search,
+  }) async {
+    final response = await _apiClient.get<Map<String, dynamic>>(
+      '/admin/users',
+      queryParameters: {
+        'limit': 100,
+        if (role != null && role.isNotEmpty) 'role': role,
+        if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+      },
+    );
+    final items = response.data?['data'] as List<dynamic>? ?? [];
+    return items.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> deleteUser(String userId) async {
+    await _apiClient.delete<Map<String, dynamic>>('/admin/users/$userId');
+  }
+
   Future<Map<String, dynamic>> fetchHotelDetails(String hotelId) async {
     final response = await _apiClient.get<Map<String, dynamic>>(
       '${ApiEndpoints.adminHotels}/$hotelId',
@@ -88,6 +115,24 @@ class AdminRemoteDataSource {
     );
     final data = response.data?['data'] as Map<String, dynamic>? ?? {};
     return SubscriptionPlanItem.fromJson(data);
+  }
+
+  Future<SubscriptionPlanItem> updateSubscriptionPlan(
+    String planId,
+    Map<String, dynamic> payload,
+  ) async {
+    final response = await _apiClient.put<Map<String, dynamic>>(
+      '${ApiEndpoints.adminSubscriptionPlans}/$planId',
+      data: payload,
+    );
+    final data = response.data?['data'] as Map<String, dynamic>? ?? {};
+    return SubscriptionPlanItem.fromJson(data);
+  }
+
+  Future<void> deleteSubscriptionPlan(String planId) async {
+    await _apiClient.delete<Map<String, dynamic>>(
+      '${ApiEndpoints.adminSubscriptionPlans}/$planId',
+    );
   }
 
   Future<List<AuditLogItem>> fetchAuditLogs() async {

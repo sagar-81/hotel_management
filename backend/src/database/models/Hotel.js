@@ -87,7 +87,7 @@ Hotel.init(
     currency: {
       type: DataTypes.STRING(3),
       allowNull: false,
-      defaultValue: 'USD',
+      defaultValue: 'INR',
     },
     taxRate: {
       type: DataTypes.DECIMAL(5, 2),

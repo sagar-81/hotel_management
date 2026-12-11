@@ -1,3 +1,4 @@
+const path = require('path');
 const cors = require('cors');
 const express = require('express');
 const helmet = require('helmet');
@@ -28,6 +29,7 @@ function createApp() {
       frameguard: { action: 'deny' },
       noSniff: true,
       referrerPolicy: { policy: 'no-referrer' },
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
   app.use(cors(corsOptions));
@@ -41,9 +43,12 @@ function createApp() {
     }),
   );
 
-  // Body parsing with strict size limits
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+  // Body parsing with size limits (supports base64 image uploads up to ~5MB)
+  app.use(express.json({ limit: '8mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '8mb' }));
+
+  // Serve uploaded dish photos
+  app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
 
   // Global rate limiter
   app.use(apiRateLimiter);

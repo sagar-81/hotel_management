@@ -4,7 +4,8 @@
   "description": "",
   "main": "src/server.js",
   "scripts": {
-    "dev": "node --watch src/server.js",
+    "dev": "nodemon --watch src --ext js,json src/server.js",
+    "dev:watch": "node --watch src/server.js",
     "start": "node src/server.js",
     "lint": "eslint src tests",
     "test": "vitest run",
@@ -30,6 +31,7 @@
     "nodemon": "^3.1.14",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "qrcode": "^1.5.4",
     "sequelize": "^6.37.8",
     "socket.io": "^4.8.4",
     "swagger-jsdoc": "^6.3.0",

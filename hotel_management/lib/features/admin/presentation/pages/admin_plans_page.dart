@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
+import 'package:hotel_management/features/admin/data/models/admin_models.dart';
 import 'package:hotel_management/features/admin/presentation/bloc/admin_dashboard_cubit.dart';
 
 class AdminPlansPage extends StatefulWidget {
@@ -23,56 +25,217 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
     context.read<AdminDashboardCubit>().loadPlans();
   }
 
-  Future<void> _showCreatePlanDialog() async {
-    final nameCtrl = TextEditingController();
-    final codeCtrl = TextEditingController();
-    final priceCtrl = TextEditingController(text: '29.00');
+  Future<void> _showCreatePlanDialog({SubscriptionPlanItem? plan}) async {
+    final isEdit = plan != null;
+    final nameCtrl = TextEditingController(text: plan?.name ?? '');
+    final codeCtrl = TextEditingController(text: plan?.code ?? '');
+    final priceCtrl = TextEditingController(text: plan?.monthlyPrice ?? '499.00');
+    final yearlyCtrl = TextEditingController(text: plan?.yearlyPrice ?? '4990.00');
+    final maxTablesCtrl = TextEditingController(
+      text: (plan?.maxTables ?? 15).toString(),
+    );
+    final maxProductsCtrl = TextEditingController(
+      text: (plan?.maxMenuItems ?? 100).toString(),
+    );
     final cubit = context.read<AdminDashboardCubit>();
+    String? dialogError;
+    bool submitting = false;
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create Subscription Plan'),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AppTextField(controller: nameCtrl, label: 'Plan Name'),
-              const SizedBox(height: AppSpacing.sm),
-              AppTextField(
-                controller: codeCtrl,
-                label: 'Plan Code (e.g. GROWTH)',
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              AppTextField(controller: priceCtrl, label: 'Monthly Price'),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            isEdit
+                ? 'Edit Plan — ${plan.code}'
+                : 'Create Subscription Plan (₹ INR)',
           ),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (dialogError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        dialogError!,
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.onErrorContainer,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  AppTextField(controller: nameCtrl, label: 'Plan Name *'),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: codeCtrl,
+                    label: 'Plan Code * (e.g. GROWTH)',
+                    enabled: !isEdit,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: priceCtrl,
+                    label: 'Monthly Price (₹)',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: AppInputValidators.priceFormatters,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: yearlyCtrl,
+                    label: 'Yearly Price (₹)',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: AppInputValidators.priceFormatters,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppTextField(
+                          controller: maxTablesCtrl,
+                          label: 'Max Tables',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: AppInputValidators.digitsOnly,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: AppTextField(
+                          controller: maxProductsCtrl,
+                          label: 'Max Products',
+                          keyboardType: TextInputType.number,
+                          inputFormatters: AppInputValidators.digitsOnly,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            AppButton(
+              label: submitting
+                  ? (isEdit ? 'Updating...' : 'Creating...')
+                  : (isEdit ? 'Update' : 'Create'),
+              fullWidth: false,
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      final code = codeCtrl.text.trim().toUpperCase();
+                      if (name.length < 2) {
+                        setDialogState(
+                          () => dialogError = 'Plan Name must be at least 2 characters.',
+                        );
+                        return;
+                      }
+                      if (!isEdit &&
+                          (code.length < 2 || !RegExp(r'^[A-Z0-9_]+$').hasMatch(code))) {
+                        setDialogState(
+                          () => dialogError =
+                              'Plan Code must use uppercase letters, numbers, or underscores.',
+                        );
+                        return;
+                      }
+                      if (!AppInputValidators.isValidPrice(
+                            priceCtrl.text,
+                            allowZero: true,
+                          ) ||
+                          !AppInputValidators.isValidPrice(
+                            yearlyCtrl.text,
+                            allowZero: true,
+                          )) {
+                        setDialogState(
+                          () => dialogError =
+                              'Enter valid numeric amounts for Monthly and Yearly prices.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        dialogError = null;
+                      });
+
+                      final monthly = double.tryParse(priceCtrl.text.trim()) ?? 0;
+                      final payload = {
+                        'name': name,
+                        if (!isEdit) 'code': code,
+                        'planType': monthly <= 0 ? 'FREE' : 'PAID',
+                        'monthlyPrice': priceCtrl.text.trim(),
+                        'yearlyPrice': yearlyCtrl.text.trim(),
+                        'maxTables': int.tryParse(maxTablesCtrl.text.trim()) ?? 2,
+                        'maxMenuItems':
+                            int.tryParse(maxProductsCtrl.text.trim()) ?? 10,
+                      };
+                      final ok = isEdit
+                          ? await cubit.updatePlan(plan.id, payload)
+                          : await cubit.createPlan(payload);
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.of(ctx).pop();
+                      } else {
+                        setDialogState(() {
+                          submitting = false;
+                          dialogError = cubit.state.errorMessage ??
+                              (isEdit ? 'Failed to update plan.' : 'Failed to create plan.');
+                        });
+                      }
+                    },
+            ),
+          ],
         ),
+      ),
+    );
+    nameCtrl.dispose();
+    codeCtrl.dispose();
+    priceCtrl.dispose();
+    yearlyCtrl.dispose();
+    maxTablesCtrl.dispose();
+    maxProductsCtrl.dispose();
+  }
+
+  Future<void> _confirmDeletePlan(SubscriptionPlanItem plan) async {
+    final cubit = context.read<AdminDashboardCubit>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Subscription Plan?'),
+        content: Text('Delete "${plan.name}" (${plan.code})?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
-          AppButton(
-            label: 'Create',
-            fullWidth: false,
-            onPressed: () async {
-              final ok = await cubit.createPlan({
-                'name': nameCtrl.text.trim(),
-                'code': codeCtrl.text.trim().toUpperCase(),
-                'planType': priceCtrl.text.trim() == '0.00' ? 'FREE' : 'PAID',
-                'monthlyPrice': priceCtrl.text.trim(),
-                'yearlyPrice': priceCtrl.text.trim(),
-              });
-              if (ok && ctx.mounted) {
-                Navigator.of(ctx).pop();
-              }
-            },
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
           ),
         ],
       ),
     );
+    if (ok == true) {
+      await cubit.deletePlan(plan.id);
+    }
   }
 
   @override
@@ -118,13 +281,33 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                                 style: textTheme.titleSmall,
                               ),
                               subtitle: Text(
-                                '${plan.planType} • \$${plan.monthlyPrice}/mo • ${plan.maxMenuItems} items • ${plan.maxTables} tables',
+                                '${plan.planType} • ₹${plan.monthlyPrice}/mo • ₹${plan.yearlyPrice}/yr • ${plan.maxMenuItems} products • ${plan.maxTables} tables',
                               ),
-                              trailing: AppStatusBadge(
-                                label: plan.isActive ? 'ACTIVE' : 'DISABLED',
-                                tone: plan.isActive
-                                    ? AppStatusTone.success
-                                    : AppStatusTone.neutral,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.edit_outlined),
+                                    tooltip: 'Edit Plan',
+                                    onPressed: () =>
+                                        _showCreatePlanDialog(plan: plan),
+                                  ),
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.delete_outline,
+                                      color:
+                                          Theme.of(context).colorScheme.error,
+                                    ),
+                                    tooltip: 'Delete Plan',
+                                    onPressed: () => _confirmDeletePlan(plan),
+                                  ),
+                                  AppStatusBadge(
+                                    label: plan.isActive ? 'ACTIVE' : 'DISABLED',
+                                    tone: plan.isActive
+                                        ? AppStatusTone.success
+                                        : AppStatusTone.neutral,
+                                  ),
+                                ],
                               ),
                             ),
                           );

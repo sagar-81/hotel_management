@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/authentication/presentation/bloc/auth_bloc.dart';
@@ -110,7 +111,7 @@ class _CustomerRegisterPageState extends State<CustomerRegisterPage> {
                   enabled: !isLoading,
                   validator: (value) {
                     final text = value?.trim() ?? '';
-                    if (text.isEmpty || !text.contains('@')) {
+                    if (!AppInputValidators.isValidEmail(text)) {
                       return 'Enter a valid email address';
                     }
                     return null;

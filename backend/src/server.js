@@ -20,7 +20,7 @@ async function bootstrap() {
     initializeSocketIO(server);
     const expiryTimer = env.isTest ? null : startSubscriptionExpiryJob();
 
-    server.listen(env.PORT, () => {
+    server.listen(env.PORT, '0.0.0.0', () => {
       logger.info(
         `HotelFlow API running on port ${env.PORT} (${env.NODE_ENV}) at ${env.API_PREFIX}`,
       );

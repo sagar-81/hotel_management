@@ -105,6 +105,15 @@ class SupportController {
   }
 
   // Vendor
+  async getVendorPolicies(req, res, next) {
+    try {
+      const result = await supportService.getVendorPolicies(req.tenantId);
+      sendSuccess(res, result, 'Hotel policies retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async updateVendorPolicies(req, res, next) {
     try {
       const result = await supportService.updateVendorPolicies(

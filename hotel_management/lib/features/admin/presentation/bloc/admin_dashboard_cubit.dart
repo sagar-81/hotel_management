@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/features/admin/data/datasources/admin_remote_datasource.dart';
 import 'package:hotel_management/features/admin/data/models/admin_models.dart';
 
@@ -74,7 +75,12 @@ class AdminDashboardCubit extends Cubit<AdminDashboardState> {
       final summary = await _remoteDataSource.fetchDashboard(range: targetRange);
       emit(state.copyWith(isLoading: false, summary: summary));
     } catch (error) {
-      emit(state.copyWith(isLoading: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
     }
   }
 
@@ -84,7 +90,12 @@ class AdminDashboardCubit extends Cubit<AdminDashboardState> {
       final hotels = await _remoteDataSource.fetchHotels(search: search);
       emit(state.copyWith(isLoading: false, hotels: hotels));
     } catch (error) {
-      emit(state.copyWith(isLoading: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
     }
   }
 
@@ -95,7 +106,29 @@ class AdminDashboardCubit extends Cubit<AdminDashboardState> {
       await loadHotels();
       return true;
     } catch (error) {
-      emit(state.copyWith(isLoading: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> updateHotel(String hotelId, Map<String, dynamic> payload) async {
+    emit(state.copyWith(isLoading: true, clearError: true));
+    try {
+      await _remoteDataSource.updateHotelSettings(hotelId, payload);
+      await loadHotels();
+      return true;
+    } catch (error) {
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
       return false;
     }
   }
@@ -106,7 +139,46 @@ class AdminDashboardCubit extends Cubit<AdminDashboardState> {
       await _remoteDataSource.updateHotelStatus(hotelId, status);
       await loadHotels();
     } catch (error) {
-      emit(state.copyWith(isLoading: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
+    }
+  }
+
+  Future<bool> deleteHotel(String hotelId) async {
+    emit(state.copyWith(isLoading: true, clearError: true));
+    try {
+      await _remoteDataSource.deleteHotel(hotelId);
+      await loadHotels();
+      return true;
+    } catch (error) {
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
+      return false;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchUsers({
+    String? role,
+    String? search,
+  }) {
+    return _remoteDataSource.fetchUsers(role: role, search: search);
+  }
+
+  Future<bool> deleteUser(String userId) async {
+    try {
+      await _remoteDataSource.deleteUser(userId);
+      return true;
+    } catch (error) {
+      emit(state.copyWith(errorMessage: formatErrorMessage(error)));
+      return false;
     }
   }
 
@@ -116,7 +188,12 @@ class AdminDashboardCubit extends Cubit<AdminDashboardState> {
       final plans = await _remoteDataSource.fetchSubscriptionPlans();
       emit(state.copyWith(isLoading: false, plans: plans));
     } catch (error) {
-      emit(state.copyWith(isLoading: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
     }
   }
 
@@ -127,7 +204,46 @@ class AdminDashboardCubit extends Cubit<AdminDashboardState> {
       await loadPlans();
       return true;
     } catch (error) {
-      emit(state.copyWith(isLoading: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> updatePlan(String planId, Map<String, dynamic> payload) async {
+    emit(state.copyWith(isLoading: true, clearError: true));
+    try {
+      await _remoteDataSource.updateSubscriptionPlan(planId, payload);
+      await loadPlans();
+      return true;
+    } catch (error) {
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> deletePlan(String planId) async {
+    emit(state.copyWith(isLoading: true, clearError: true));
+    try {
+      await _remoteDataSource.deleteSubscriptionPlan(planId);
+      await loadPlans();
+      return true;
+    } catch (error) {
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
       return false;
     }
   }
@@ -138,7 +254,12 @@ class AdminDashboardCubit extends Cubit<AdminDashboardState> {
       final logs = await _remoteDataSource.fetchAuditLogs();
       emit(state.copyWith(isLoading: false, auditLogs: logs));
     } catch (error) {
-      emit(state.copyWith(isLoading: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
     }
   }
 }

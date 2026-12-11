@@ -16,8 +16,6 @@ const sequelize = new Sequelize(env.DB_NAME, env.DB_USER, env.DB_PASSWORD, {
   define: {
     underscored: true,
     timestamps: true,
-    createdAt: 'created_at',
-    updatedAt: 'updated_at',
   },
   dialectOptions: env.DB_SSL
     ? {
@@ -26,6 +24,22 @@ const sequelize = new Sequelize(env.DB_NAME, env.DB_USER, env.DB_PASSWORD, {
         },
       }
     : {},
+});
+
+sequelize.addHook('beforeValidate', (instance) => {
+  const attrs = instance?.constructor?.rawAttributes;
+  if (!attrs) return;
+  const now = new Date();
+  if (instance.isNewRecord) {
+    if (attrs.createdAt && !instance.getDataValue('createdAt')) {
+      instance.setDataValue('createdAt', now);
+    }
+    if (attrs.updatedAt && !instance.getDataValue('updatedAt')) {
+      instance.setDataValue('updatedAt', now);
+    }
+  } else if (attrs.updatedAt) {
+    instance.setDataValue('updatedAt', now);
+  }
 });
 
 async function testDatabaseConnection() {

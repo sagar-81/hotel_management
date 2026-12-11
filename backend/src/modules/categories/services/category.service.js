@@ -7,7 +7,25 @@ class CategoryService {
   }
 
   async listCategories(hotelId) {
-    return this.repo.findAllByHotel(hotelId);
+    const categories = await this.repo.findAllByHotel(hotelId);
+    if (categories.length === 0 && process.env.NODE_ENV !== 'test') {
+      const defaults = [
+        { name: 'Starters', description: 'Appetizers and light bites', sortOrder: 1 },
+        { name: 'Main Course', description: 'Lunch, dinner & curries', sortOrder: 2 },
+        { name: 'Beverages', description: 'Drinks, tea, coffee & juices', sortOrder: 3 },
+      ];
+      for (const item of defaults) {
+        await this.repo.create({
+          hotelId,
+          name: item.name,
+          description: item.description,
+          sortOrder: item.sortOrder,
+          isActive: true,
+        });
+      }
+      return this.repo.findAllByHotel(hotelId);
+    }
+    return categories;
   }
 
   async createCategory(hotelId, input) {

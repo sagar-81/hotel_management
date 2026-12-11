@@ -1,4 +1,5 @@
 const { AuditLog, User } = require('../../../database/models');
+const { normalizePagination } = require('../../../core/utils/pagination');
 
 class AuditLogsRepository {
   async create(data, transaction) {
@@ -18,6 +19,8 @@ class AuditLogsRepository {
       where.adminUserId = options.adminUserId;
     }
 
+    const { limit, offset } = normalizePagination(options);
+
     return AuditLog.findAndCountAll({
       where,
       include: [
@@ -27,8 +30,8 @@ class AuditLogsRepository {
           attributes: ['id', 'email', 'fullName'],
         },
       ],
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }

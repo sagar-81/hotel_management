@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
@@ -11,6 +12,7 @@ import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
+import 'package:hotel_management/features/hotel_vendor/menu_products/presentation/pages/vendor_product_editor_page.dart';
 
 /// Hotel Vendor Menu & Products management with Starter vs Lunch/Main Course selection.
 class VendorMenuProductsPage extends StatefulWidget {
@@ -79,7 +81,7 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = formatErrorMessage(e);
         _isLoading = false;
       });
     }
@@ -87,39 +89,87 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
 
   Future<void> _showCreateCategoryDialog() async {
     final nameCtrl = TextEditingController();
+    String? dialogError;
+    bool submitting = false;
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Menu Category'),
-        content: AppTextField(
-          controller: nameCtrl,
-          label: 'Category Name (e.g. Starters, Lunch Specials)',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Menu Category'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (dialogError != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: Theme.of(ctx).colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    dialogError!,
+                    style: TextStyle(
+                      color: Theme.of(ctx).colorScheme.onErrorContainer,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              AppTextField(
+                controller: nameCtrl,
+                label: 'Category Name (e.g. Starters, Lunch Specials)',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            AppButton(
+              label: submitting ? 'Creating...' : 'Create',
+              fullWidth: false,
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      if (name.isEmpty) {
+                        setDialogState(
+                          () => dialogError = 'Category name is required.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await _api.post<Map<String, dynamic>>(
+                          ApiEndpoints.vendorCategories,
+                          data: {'name': name},
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        await _loadData();
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            submitting = false;
+                            dialogError = formatErrorMessage(e);
+                          });
+                        }
+                      }
+                    },
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          AppButton(
-            label: 'Create',
-            fullWidth: false,
-            onPressed: () async {
-              final name = nameCtrl.text.trim();
-              if (name.isEmpty) return;
-              Navigator.of(ctx).pop();
-              await _api.post<Map<String, dynamic>>(
-                ApiEndpoints.vendorCategories,
-                data: {'name': name},
-              );
-              await _loadData();
-            },
-          ),
-        ],
       ),
     );
+    nameCtrl.dispose();
   }
 
-  Future<void> _showAddProductDialog() async {
+  Future<void> _openProductEditor({Map<String, dynamic>? product}) async {
     if (_categories.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Create a category first.')),
@@ -127,139 +177,160 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
       return;
     }
 
-    var selectedCategoryId = _categories.first['id'].toString();
-    var dietaryType = 'VEG';
-    var mealCourse = 'STARTER';
-    final nameCtrl = TextEditingController();
-    final priceCtrl = TextEditingController();
-    final stockCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    final ingredientsCtrl = TextEditingController();
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => VendorProductEditorPage(
+          categories: _categories,
+          product: product,
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _loadData();
+    }
+  }
 
+  Future<void> _confirmDeleteProduct(Map<String, dynamic> product) async {
+    final name = product['name']?.toString() ?? 'Dish';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Dish?'),
+        content: Text('Are you sure you want to delete "$name"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _api.delete<Map<String, dynamic>>(
+        '${ApiEndpoints.vendorMenuProducts}/${product['id']}',
+      );
+      await _loadData();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Deleted "$name".')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    }
+  }
+
+  Future<void> _showAddProductDialog() => _openProductEditor();
+
+  Future<void> _showManageCategoriesDialog() async {
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Add Dish (Starter / Lunch)'),
+          title: const Text('Manage Categories'),
           content: SizedBox(
-            width: 440,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedCategoryId,
-                    decoration: const InputDecoration(labelText: 'Category'),
-                    items: _categories
-                        .map(
-                          (c) => DropdownMenuItem(
-                            value: c['id'].toString(),
-                            child: Text(c['name']?.toString() ?? 'Category'),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => selectedCategoryId = v);
+            width: 420,
+            height: 320,
+            child: _categories.isEmpty
+                ? const Center(child: Text('No categories yet.'))
+                : ListView.separated(
+                    itemCount: _categories.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, i) {
+                      final cat = _categories[i];
+                      final id = cat['id'].toString();
+                      final name = cat['name']?.toString() ?? 'Category';
+                      return ListTile(
+                        dense: true,
+                        title: Text(name),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit_outlined, size: 20),
+                              tooltip: 'Rename Category',
+                              onPressed: () async {
+                                final ctrl = TextEditingController(text: name);
+                                final saved = await showDialog<String>(
+                                  context: ctx,
+                                  builder: (c2) => AlertDialog(
+                                    title: const Text('Edit Category'),
+                                    content: AppTextField(
+                                      controller: ctrl,
+                                      label: 'Category Name *',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(c2).pop(),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      FilledButton(
+                                        onPressed: () => Navigator.of(c2)
+                                            .pop(ctrl.text.trim()),
+                                        child: const Text('Save'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                ctrl.dispose();
+                                if (saved != null && saved.isNotEmpty) {
+                                  await _api.put<Map<String, dynamic>>(
+                                    '${ApiEndpoints.vendorCategories}/$id',
+                                    data: {'name': saved},
+                                  );
+                                  await _loadData();
+                                  if (ctx.mounted) setDialogState(() {});
+                                }
+                              },
+                            ),
+                            IconButton(
+                              icon: Icon(
+                                Icons.delete_outline,
+                                size: 20,
+                                color: Theme.of(ctx).colorScheme.error,
+                              ),
+                              tooltip: 'Delete Category',
+                              onPressed: () async {
+                                try {
+                                  await _api.delete<Map<String, dynamic>>(
+                                    '${ApiEndpoints.vendorCategories}/$id',
+                                  );
+                                  await _loadData();
+                                  if (ctx.mounted) setDialogState(() {});
+                                } catch (e) {
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      SnackBar(
+                                        content: Text(formatErrorMessage(e)),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      );
                     },
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                  DropdownButtonFormField<String>(
-                    initialValue: mealCourse,
-                    decoration: const InputDecoration(
-                      labelText: 'Meal Section (Starter or Lunch / Main)',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'STARTER',
-                        child: Text('Starter'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'MAIN_COURSE',
-                        child: Text('Lunch / Main Course'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => mealCourse = v);
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  DropdownButtonFormField<String>(
-                    initialValue: dietaryType,
-                    decoration: const InputDecoration(labelText: 'Dietary Type'),
-                    items: const [
-                      DropdownMenuItem(value: 'VEG', child: Text('VEG')),
-                      DropdownMenuItem(value: 'NON_VEG', child: Text('NON_VEG')),
-                      DropdownMenuItem(value: 'EGG', child: Text('EGG')),
-                      DropdownMenuItem(value: 'VEGAN', child: Text('VEGAN')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setDialogState(() => dietaryType = v);
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  AppTextField(controller: nameCtrl, label: 'Dish Name'),
-                  const SizedBox(height: AppSpacing.sm),
-                  AppTextField(
-                    controller: priceCtrl,
-                    label: 'Price (e.g. 240.00)',
-                    keyboardType: TextInputType.number,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  AppTextField(
-                    controller: stockCtrl,
-                    label: 'Daily Stock Qty (leave blank for unlimited)',
-                    keyboardType: TextInputType.number,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  AppTextField(
-                    controller: descCtrl,
-                    label: 'Description',
-                    maxLines: 2,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  AppTextField(
-                    controller: ingredientsCtrl,
-                    label: 'Ingredients (comma-separated)',
-                  ),
-                ],
-              ),
-            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            AppButton(
-              label: 'Save Dish',
-              fullWidth: false,
-              onPressed: () async {
-                final name = nameCtrl.text.trim();
-                final price = priceCtrl.text.trim();
-                if (name.isEmpty || price.isEmpty) return;
-                Navigator.of(ctx).pop();
-                final ingredients = ingredientsCtrl.text
-                    .split(',')
-                    .map((e) => e.trim())
-                    .where((e) => e.isNotEmpty)
-                    .toList();
-                await _api.post<Map<String, dynamic>>(
-                  ApiEndpoints.vendorMenuProducts,
-                  data: {
-                    'categoryId': selectedCategoryId,
-                    'name': name,
-                    'mealCourse': mealCourse,
-                    'dietaryType': dietaryType,
-                    'price': price.contains('.') ? price : '$price.00',
-                    if (int.tryParse(stockCtrl.text.trim()) != null)
-                      'stockQuantity': int.parse(stockCtrl.text.trim()),
-                    if (descCtrl.text.trim().isNotEmpty)
-                      'description': descCtrl.text.trim(),
-                    'ingredients': ingredients,
-                  },
-                );
-                await _loadData();
-              },
+              child: const Text('Close'),
             ),
           ],
         ),
@@ -309,13 +380,11 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final visible = switch (_courseFilter) {
-      'STARTER' =>
-        _products.where((p) => p['mealCourse'] == 'STARTER').toList(),
-      'MAIN_COURSE' =>
-        _products.where((p) => p['mealCourse'] != 'STARTER').toList(),
-      _ => _products,
-    };
+    final visible = _courseFilter == 'ALL'
+        ? _products
+        : _products
+            .where((p) => p['categoryId']?.toString() == _courseFilter)
+            .toList();
 
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -340,22 +409,26 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                 fullWidth: false,
                 onPressed: _showCreateCategoryDialog,
               ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.edit_note_outlined, size: 18),
+                label: const Text('Manage Categories'),
+                onPressed: _showManageCategoriesDialog,
+              ),
               ChoiceChip(
                 label: Text('All (${_products.length})'),
                 selected: _courseFilter == 'ALL',
                 onSelected: (_) => setState(() => _courseFilter = 'ALL'),
               ),
-              ChoiceChip(
-                label: const Text('Starter'),
-                selected: _courseFilter == 'STARTER',
-                onSelected: (_) => setState(() => _courseFilter = 'STARTER'),
-              ),
-              ChoiceChip(
-                label: const Text('Lunch / Main'),
-                selected: _courseFilter == 'MAIN_COURSE',
-                onSelected: (_) =>
-                    setState(() => _courseFilter = 'MAIN_COURSE'),
-              ),
+              for (final cat in _categories)
+                ChoiceChip(
+                  label: Text(
+                    '${cat['name'] ?? 'Category'} (${_products.where((p) => p['categoryId']?.toString() == cat['id'].toString()).length})',
+                  ),
+                  selected: _courseFilter == cat['id'].toString(),
+                  onSelected: (_) => setState(
+                    () => _courseFilter = cat['id'].toString(),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -386,8 +459,63 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                       itemBuilder: (context, index) {
                         final p = visible[index];
                         final isStarter = p['mealCourse'] == 'STARTER';
+                        final images = (p['images'] as List<dynamic>? ?? [])
+                            .map((e) => e.toString())
+                            .where((e) => e.isNotEmpty)
+                            .toList();
+                        final thumbUrl = images.isNotEmpty
+                            ? images.first
+                            : p['imageUrl']?.toString();
                         return AppCard(
+                          onTap: () => _openProductEditor(product: p),
                           child: ListTile(
+                            leading: thumbUrl != null && thumbUrl.isNotEmpty
+                                ? Stack(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: Image.network(
+                                          thumbUrl,
+                                          width: 52,
+                                          height: 52,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) => Container(
+                                            width: 52,
+                                            height: 52,
+                                            color: Colors.grey.shade200,
+                                            child: const Icon(
+                                              Icons.restaurant_menu,
+                                              size: 22,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      if (images.length > 1)
+                                        Positioned(
+                                          right: 2,
+                                          bottom: 2,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                              vertical: 1,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black87,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              '+${images.length - 1}',
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 10,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  )
+                                : null,
                             title: Row(
                               children: [
                                 Expanded(
@@ -406,13 +534,27 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                               ],
                             ),
                             subtitle: Text(
-                              '${p['dietaryType'] ?? 'VEG'} • ${p['price'] ?? '0.00'}'
+                              '${p['dietaryType'] ?? 'VEG'} • ₹${p['price'] ?? '0.00'}'
                               ' • Stock: ${p['stockQuantity'] ?? 'Unlimited'}'
                               '${p['description'] != null ? ' • ${p['description']}' : ''}',
                             ),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                IconButton(
+                                  icon: const Icon(Icons.edit_outlined),
+                                  tooltip: 'Edit Dish',
+                                  onPressed: () =>
+                                      _openProductEditor(product: p),
+                                ),
+                                IconButton(
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
+                                  tooltip: 'Delete Dish',
+                                  onPressed: () => _confirmDeleteProduct(p),
+                                ),
                                 IconButton(
                                   icon: const Icon(Icons.inventory_2_outlined),
                                   tooltip: 'Update Daily Stock',

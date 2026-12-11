@@ -42,13 +42,27 @@ class TableController {
     }
   }
 
-  async generateQr(req, res, next) {
+  async delete(req, res, next) {
     try {
-      const qr = await tableService.generateQrCode(
+      const result = await tableService.deleteTable(
         req.tenantId,
         String(req.params.id),
       );
-      sendCreated(res, qr, 'QR code generated successfully');
+      sendSuccess(res, result, 'Table deleted successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async generateQr(req, res, next) {
+    try {
+      const qr = await tableService.regenerateQrWithPassword(
+        req.tenantId,
+        String(req.params.id),
+        req.user?.id,
+        req.body?.password,
+      );
+      sendCreated(res, qr, 'QR code regenerated successfully');
     } catch (error) {
       next(error);
     }

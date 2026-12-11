@@ -12,13 +12,22 @@ const {
   startOfDay,
 } = require('../../../core/utils/dateRange');
 const {
+  AuditLog,
   Hotel,
+  HotelUser,
   Order,
   PaymentTransaction,
+  ProductRating,
+  RefreshToken,
+  sequelize,
   Subscription,
   SubscriptionPlan,
+  SupportTicket,
   User,
 } = require('../../../database/models');
+const { NotFoundError, ValidationError } = require('../../../core/errors/AppError');
+const { normalizePagination } = require('../../../core/utils/pagination');
+const { buildPaginationMeta } = require('../../../core/utils/response');
 const { hotelsRepository } = require('../../hotels/repositories/hotels.repository');
 
 class AdminService {
@@ -313,6 +322,82 @@ class AdminService {
         })),
       },
     };
+  }
+
+  async listUsers(query = {}) {
+    const where = {};
+    if (query.role) {
+      where.role = String(query.role).toUpperCase();
+    }
+    if (query.search) {
+      const term = `%${String(query.search).trim()}%`;
+      where[Op.or] = [
+        { email: { [Op.like]: term } },
+        { fullName: { [Op.like]: term } },
+        { phone: { [Op.like]: term } },
+      ];
+    }
+
+    const { page, limit, offset } = normalizePagination(query);
+    const { rows, count } = await User.findAndCountAll({
+      where,
+      attributes: [
+        'id',
+        'email',
+        'fullName',
+        'phone',
+        'role',
+        'hotelId',
+        'isActive',
+        'createdAt',
+      ],
+      limit,
+      offset,
+      order: [['createdAt', 'DESC']],
+    });
+
+    return {
+      items: rows.map((u) => u.toJSON()),
+      meta: buildPaginationMeta({ page, limit, total: count }),
+    };
+  }
+
+  async deleteUser(userId, actingAdminId) {
+    if (actingAdminId && String(userId) === String(actingAdminId)) {
+      throw new ValidationError('You cannot delete your own admin account');
+    }
+
+    const user = await User.findByPk(userId);
+    if (!user) {
+      throw new NotFoundError('User not found');
+    }
+
+    return sequelize.transaction(async (transaction) => {
+      await RefreshToken.destroy({ where: { userId }, transaction });
+      await HotelUser.destroy({ where: { userId }, transaction });
+      await Order.update(
+        { customerId: null },
+        { where: { customerId: userId }, transaction },
+      );
+      await SupportTicket.update(
+        { customerId: null },
+        { where: { customerId: userId }, transaction },
+      );
+      await ProductRating.update(
+        { customerId: null },
+        { where: { customerId: userId }, transaction },
+      );
+      await AuditLog.update(
+        { adminUserId: null },
+        { where: { adminUserId: userId }, transaction },
+      );
+
+      const email = user.email;
+      const role = user.role;
+      await user.destroy({ transaction });
+
+      return { id: userId, email, role, deleted: true };
+    });
   }
 }
 

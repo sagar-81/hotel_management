@@ -28,6 +28,10 @@ router.get('/platform-contact', (req, res, next) =>
 );
 
 // Hotel Terms & Conditions and Privacy Policy
+router.get('/policies', (req, res, next) =>
+  supportController.getVendorPolicies(req, res, next),
+);
+
 router.put(
   '/policies',
   validateRequest({ body: updateHotelPoliciesSchema }),

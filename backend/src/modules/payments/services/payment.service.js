@@ -212,7 +212,7 @@ class PaymentService {
           paymentMethod: PaymentMethod.CASH,
           amount: order.totalAmount,
           taxAmount: order.taxAmount,
-          currency: order.hotel?.currency || 'USD',
+          currency: order.hotel?.currency || 'INR',
           status: PaymentStatus.SUCCESS,
           idempotencyKey: input.idempotencyKey,
           recordedBy: vendorUserId,

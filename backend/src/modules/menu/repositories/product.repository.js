@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const { Category, Product } = require('../../../database/models');
+const { normalizePagination } = require('../../../core/utils/pagination');
 
 class ProductRepository {
   async findAllByHotel(hotelId, options) {
@@ -21,6 +22,8 @@ class ProductRepository {
       where.name = { [Op.like]: `%${options.search}%` };
     }
 
+    const { limit, offset } = normalizePagination(options);
+
     return Product.findAndCountAll({
       where,
       include: [
@@ -30,8 +33,8 @@ class ProductRepository {
           attributes: ['id', 'name'],
         },
       ],
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
+      limit,
+      offset,
       order: [['createdAt', 'DESC']],
     });
   }

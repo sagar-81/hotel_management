@@ -13,7 +13,7 @@ import 'package:hotel_management/features/admin/presentation/pages/admin_plans_p
 import 'package:hotel_management/features/admin/presentation/pages/admin_support_page.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 
-class AdminShell extends StatelessWidget {
+class AdminShell extends StatefulWidget {
   const AdminShell({
     required this.location,
     required this.user,
@@ -72,14 +72,55 @@ class AdminShell extends StatelessWidget {
     ),
   ];
 
-  String get _title {
-    final match = _destinations.where((d) => d.route == location).firstOrNull;
-    return match?.label ?? 'Super Admin';
+  @override
+  State<AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends State<AdminShell> {
+  late final AdminDashboardCubit _dashboardCubit;
+  final List<String> _tabRoutes = [
+    AppRoutes.adminDashboard,
+    AppRoutes.adminHotels,
+    AppRoutes.adminOrders,
+    AppRoutes.adminPaymentsSubscriptions,
+    AppRoutes.adminSubscriptionPlans,
+    AppRoutes.adminAuditLogs,
+    AppRoutes.adminSupport,
+  ];
+  final Set<String> _visitedRoutes = {AppRoutes.adminDashboard};
+
+  @override
+  void initState() {
+    super.initState();
+    _dashboardCubit = sl<AdminDashboardCubit>();
+    _visitedRoutes.add(_normalizedRoute(widget.location));
   }
 
   @override
-  Widget build(BuildContext context) {
-    final body = switch (location) {
+  void didUpdateWidget(covariant AdminShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _visitedRoutes.add(_normalizedRoute(widget.location));
+  }
+
+  @override
+  void dispose() {
+    _dashboardCubit.close();
+    super.dispose();
+  }
+
+  String _normalizedRoute(String location) {
+    return _tabRoutes.contains(location) ? location : AppRoutes.adminDashboard;
+  }
+
+  String get _title {
+    final match = AdminShell._destinations
+        .where((d) => d.route == widget.location)
+        .firstOrNull;
+    return match?.label ?? 'Super Admin';
+  }
+
+  Widget _buildTabPage(String route) {
+    return switch (route) {
       AppRoutes.adminHotels => const AdminHotelsPage(),
       AppRoutes.adminOrders => const AdminOrdersPage(),
       AppRoutes.adminPaymentsSubscriptions =>
@@ -89,19 +130,34 @@ class AdminShell extends StatelessWidget {
       AppRoutes.adminSupport => const AdminSupportPage(),
       _ => const AdminDashboardPage(),
     };
+  }
 
-    return BlocProvider<AdminDashboardCubit>(
-      create: (_) => sl<AdminDashboardCubit>(),
+  @override
+  Widget build(BuildContext context) {
+    final currentRoute = _normalizedRoute(widget.location);
+    final currentIndex = _tabRoutes.indexOf(currentRoute);
+
+    return BlocProvider<AdminDashboardCubit>.value(
+      value: _dashboardCubit,
       child: ResponsiveScaffold(
         title: _title,
         portalLabel: 'Super Admin',
-        userName: user.fullName,
-        userSubtitle: user.email,
-        destinations: _destinations,
-        selectedRoute: location,
-        onSelectRoute: onNavigate,
-        onLogout: onLogout,
-        body: body,
+        userName: widget.user.fullName,
+        userSubtitle: widget.user.email,
+        destinations: AdminShell._destinations,
+        selectedRoute: widget.location,
+        onSelectRoute: widget.onNavigate,
+        onLogout: widget.onLogout,
+        body: IndexedStack(
+          index: currentIndex < 0 ? 0 : currentIndex,
+          children: _tabRoutes
+              .map(
+                (route) => _visitedRoutes.contains(route)
+                    ? _buildTabPage(route)
+                    : const SizedBox.shrink(),
+              )
+              .toList(),
+        ),
       ),
     );
   }

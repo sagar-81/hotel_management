@@ -1,20 +1,45 @@
 const crypto = require('crypto');
+const QRCode = require('qrcode');
 const { OrderStatus } = require('../../../core/constants/roles');
-const { ConflictError, NotFoundError } = require('../../../core/errors/AppError');
+const {
+  ConflictError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+} = require('../../../core/errors/AppError');
+const { verifyPassword } = require('../../../core/utils/password');
 const { resolveDateRange, startOfDay } = require('../../../core/utils/dateRange');
-const { sequelize } = require('../../../database/models');
+const { assertTableLimit } = require('../../../core/utils/planLimits');
+const {
+  DiningTable,
+  Order,
+  QrCode,
+  sequelize,
+  User,
+} = require('../../../database/models');
 const { tableRepository } = require('../repositories/table.repository');
 
-function buildQrPayload(qr) {
+function buildQrPayload(qr, qrSvg = null) {
+  const baseUrl = (process.env.CUSTOMER_WEB_URL || 'http://localhost:3000').replace(/\/$/, '');
   return {
     id: qr.id,
     hotelId: qr.hotelId,
     tableId: qr.tableId,
     publicToken: qr.publicToken,
     qrUrl: `/qr/${qr.publicToken}`,
+    scanUrl: `${baseUrl}/qr/${qr.publicToken}`,
+    qrSvg,
     isActive: qr.isActive,
     createdAt: qr.createdAt,
   };
+}
+
+async function generateMatrixSvg(scanUrl) {
+  return QRCode.toString(scanUrl, {
+    type: 'svg',
+    margin: 1,
+    color: { dark: '#0F172A', light: '#FFFFFF' },
+  });
 }
 
 class TableService {
@@ -27,6 +52,8 @@ class TableService {
   }
 
   async createTable(hotelId, input) {
+    await assertTableLimit(hotelId, 1);
+
     const existing = await this.repo.findByNumberAndHotel(
       input.tableNumber,
       hotelId,
@@ -44,6 +71,8 @@ class TableService {
   }
 
   async bulkAddTables(hotelId, input) {
+    await assertTableLimit(hotelId, input.count);
+
     const existingTables = await this.repo.findAllByHotel(hotelId);
     const existingNumbers = new Set(
       existingTables.map((t) => String(t.tableNumber).toUpperCase()),
@@ -89,6 +118,49 @@ class TableService {
     return this.repo.update(table, input);
   }
 
+  async deleteTable(hotelId, tableId) {
+    const table = await this.repo.findByIdAndHotel(tableId, hotelId);
+    if (!table) {
+      throw new NotFoundError('Table not found');
+    }
+
+    await sequelize.transaction(async (transaction) => {
+      await QrCode.destroy({ where: { tableId: table.id, hotelId }, transaction });
+      await Order.update(
+        { tableId: null },
+        { where: { tableId: table.id, hotelId }, transaction },
+      );
+      await DiningTable.destroy({
+        where: { id: table.id, hotelId },
+        transaction,
+      });
+    });
+
+    return { id: tableId, deleted: true };
+  }
+
+  async regenerateQrWithPassword(hotelId, tableId, userId, password) {
+    if (!password || typeof password !== 'string' || !password.trim()) {
+      throw new ValidationError(
+        'Login password is required to regenerate table QR.',
+      );
+    }
+
+    const user = await User.findByPk(userId);
+    if (!user || !user.passwordHash) {
+      throw new UnauthorizedError('User account not found.');
+    }
+
+    const valid = await verifyPassword(user.passwordHash, password);
+    if (!valid) {
+      throw new UnauthorizedError(
+        'Incorrect login password. QR code was not regenerated.',
+      );
+    }
+
+    return this.generateQrCode(hotelId, tableId);
+  }
+
   async generateQrCode(hotelId, tableId) {
     const table = await this.repo.findByIdAndHotel(tableId, hotelId);
     if (!table) {
@@ -110,7 +182,9 @@ class TableService {
       );
     });
 
-    return buildQrPayload(qr);
+    const payload = buildQrPayload(qr);
+    payload.qrSvg = await generateMatrixSvg(payload.scanUrl);
+    return payload;
   }
 
   async getLatestQrCode(hotelId, tableId) {
@@ -124,7 +198,9 @@ class TableService {
       return this.generateQrCode(hotelId, tableId);
     }
 
-    return buildQrPayload(latest);
+    const payload = buildQrPayload(latest);
+    payload.qrSvg = await generateMatrixSvg(payload.scanUrl);
+    return payload;
   }
 
   async getDownloadableQrSvg(hotelId, tableId) {
@@ -134,14 +210,28 @@ class TableService {
     }
 
     const qr = await this.getLatestQrCode(hotelId, tableId);
+    const rawMatrix = qr.qrSvg || (await generateMatrixSvg(qr.scanUrl));
+    const viewBoxMatch = rawMatrix.match(/viewBox="0 0 (\d+) (\d+)"/);
+    const matrixSize = viewBoxMatch ? Number(viewBoxMatch[1]) : 33;
+    const scale = (200 / matrixSize).toFixed(4);
+    const innerPaths = rawMatrix
+      .replace(/^<svg[^>]*>/, '')
+      .replace(/<\/svg>\s*$/, '');
+
+    const safeTable = String(table.tableNumber)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
     const svg = [
-      '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220" viewBox="0 0 320 220">',
-      '<rect width="320" height="220" rx="16" fill="#FFFFFF" stroke="#2563EB" stroke-width="4"/>',
-      `<text x="160" y="55" font-family="Arial, sans-serif" font-size="22" font-weight="bold" text-anchor="middle" fill="#0F172A">Table ${table.tableNumber}</text>`,
-      '<text x="160" y="95" font-family="Arial, sans-serif" font-size="14" text-anchor="middle" fill="#2563EB">Scan QR to View Menu &amp; Order</text>',
-      `<rect x="24" y="115" width="272" height="50" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>`,
-      `<text x="160" y="145" font-family="monospace" font-size="11" text-anchor="middle" fill="#334155">${qr.qrUrl}</text>`,
-      '<text x="160" y="195" font-family="Arial, sans-serif" font-size="11" text-anchor="middle" fill="#64748B">Powered by HotelFlow</text>',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="390" viewBox="0 0 320 390">',
+      '<rect width="320" height="390" rx="20" fill="#FFFFFF" stroke="#2563EB" stroke-width="4"/>',
+      `<text x="160" y="48" font-family="Arial, sans-serif" font-size="24" font-weight="bold" text-anchor="middle" fill="#0F172A">Table ${safeTable}</text>`,
+      '<text x="160" y="74" font-family="Arial, sans-serif" font-size="13" text-anchor="middle" fill="#2563EB">Scan QR to View Menu &amp; Order</text>',
+      '<rect x="52" y="92" width="216" height="216" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>',
+      `<g transform="translate(60, 100) scale(${scale})">${innerPaths}</g>`,
+      `<text x="160" y="336" font-family="monospace" font-size="10" text-anchor="middle" fill="#475569">${qr.qrUrl}</text>`,
+      '<text x="160" y="366" font-family="Arial, sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#64748B">Powered by HotelFlow</text>',
       '</svg>',
     ].join('');
 

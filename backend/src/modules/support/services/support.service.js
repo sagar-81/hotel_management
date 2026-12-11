@@ -92,6 +92,19 @@ class SupportService {
     return nextValue;
   }
 
+  async getVendorPolicies(hotelId) {
+    const hotel = await this.repo.findHotelById(hotelId);
+    if (!hotel || hotel.archivedAt) {
+      throw new NotFoundError('Hotel not found');
+    }
+
+    return {
+      hotelId: hotel.id,
+      termsAndConditions: hotel.termsAndConditions ?? null,
+      privacyPolicy: hotel.privacyPolicy ?? null,
+    };
+  }
+
   async updateVendorPolicies(hotelId, input) {
     const hotel = await this.repo.findHotelById(hotelId);
     if (!hotel || hotel.archivedAt) {

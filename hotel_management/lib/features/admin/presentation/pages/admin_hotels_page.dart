@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
+import 'package:hotel_management/features/admin/data/models/admin_models.dart';
 import 'package:hotel_management/features/admin/presentation/bloc/admin_dashboard_cubit.dart';
 import 'package:hotel_management/features/admin/presentation/pages/admin_hotel_operations_page.dart';
 
@@ -40,80 +42,497 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
     final vendorEmailCtrl = TextEditingController();
     final vendorPassCtrl = TextEditingController();
     final cubit = context.read<AdminDashboardCubit>();
+    String? dialogError;
+    bool submitting = false;
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Register New Hotel'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AppTextField(controller: nameCtrl, label: 'Hotel Name'),
-                const SizedBox(height: AppSpacing.sm),
-                AppTextField(
-                  controller: slugCtrl,
-                  label: 'Hotel Slug (e.g. grand-hotel)',
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                AppTextField(controller: ownerCtrl, label: 'Owner Name'),
-                const SizedBox(height: AppSpacing.sm),
-                AppTextField(controller: emailCtrl, label: 'Owner Email'),
-                const SizedBox(height: AppSpacing.sm),
-                AppTextField(
-                  controller: vendorEmailCtrl,
-                  label: 'Primary Vendor Login Email',
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                AppTextField(
-                  controller: vendorPassCtrl,
-                  label: 'Vendor Initial Password',
-                  isPassword: true,
-                ),
-              ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Register New Hotel'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (dialogError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.error_outline,
+                            size: 18,
+                            color: Theme.of(ctx).colorScheme.error,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: Text(
+                              dialogError!,
+                              style: TextStyle(
+                                color: Theme.of(ctx).colorScheme.onErrorContainer,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  AppTextField(controller: nameCtrl, label: 'Hotel Name *'),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: slugCtrl,
+                    label: 'Hotel Slug * (e.g. grand-hotel)',
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(controller: ownerCtrl, label: 'Owner Name *'),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: emailCtrl,
+                    label: 'Owner Email *',
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: vendorEmailCtrl,
+                    label: 'Primary Vendor Login Email',
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: vendorPassCtrl,
+                    label: 'Vendor Initial Password (min 8 chars)',
+                    isPassword: true,
+                  ),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            AppButton(
+              label: submitting ? 'Registering...' : 'Register',
+              fullWidth: false,
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      final slug = slugCtrl.text.trim().toLowerCase();
+                      final owner = ownerCtrl.text.trim();
+                      final ownerEmail = emailCtrl.text.trim();
+                      final vendorEmail = vendorEmailCtrl.text.trim();
+                      final vendorPass = vendorPassCtrl.text;
+
+                      if (name.length < 2) {
+                        setDialogState(
+                          () => dialogError = 'Hotel Name must be at least 2 characters.',
+                        );
+                        return;
+                      }
+                      if (slug.length < 2 || !RegExp(r'^[a-z0-9-]+$').hasMatch(slug)) {
+                        setDialogState(
+                          () => dialogError =
+                              'Hotel Slug must contain only lowercase letters, numbers, and hyphens.',
+                        );
+                        return;
+                      }
+                      if (owner.length < 2) {
+                        setDialogState(
+                          () => dialogError = 'Owner Name is required.',
+                        );
+                        return;
+                      }
+                      if (!AppInputValidators.isValidEmail(ownerEmail)) {
+                        setDialogState(
+                          () => dialogError = 'Please enter a valid Owner Email.',
+                        );
+                        return;
+                      }
+                      if (vendorEmail.isNotEmpty) {
+                        if (!AppInputValidators.isValidEmail(vendorEmail)) {
+                          setDialogState(
+                            () => dialogError = 'Please enter a valid Vendor Login Email.',
+                          );
+                          return;
+                        }
+                        if (vendorPass.length < 8) {
+                          setDialogState(
+                            () => dialogError =
+                                'Vendor Password must be at least 8 characters.',
+                          );
+                          return;
+                        }
+                      }
+
+                      setDialogState(() {
+                        submitting = true;
+                        dialogError = null;
+                      });
+
+                      final ok = await cubit.registerHotel({
+                        'name': name,
+                        'slug': slug,
+                        'ownerName': owner,
+                        'ownerEmail': ownerEmail,
+                        if (vendorEmail.isNotEmpty)
+                          'vendorUser': {
+                            'email': vendorEmail,
+                            'password': vendorPass,
+                            'fullName': owner,
+                          },
+                      });
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.of(ctx).pop();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Hotel "$name" registered successfully.'),
+                            ),
+                          );
+                        }
+                      } else {
+                        setDialogState(() {
+                          submitting = false;
+                          dialogError =
+                              cubit.state.errorMessage ?? 'Failed to register hotel.';
+                        });
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    slugCtrl.dispose();
+    ownerCtrl.dispose();
+    emailCtrl.dispose();
+    vendorEmailCtrl.dispose();
+    vendorPassCtrl.dispose();
+  }
+
+  Future<void> _showEditHotelDialog(AdminHotelItem hotel) async {
+    final nameCtrl = TextEditingController(text: hotel.name);
+    final ownerCtrl = TextEditingController(text: hotel.ownerName);
+    final emailCtrl = TextEditingController(text: hotel.ownerEmail);
+    final cityCtrl = TextEditingController(text: hotel.city ?? '');
+    final cubit = context.read<AdminDashboardCubit>();
+    String? dialogError;
+    bool submitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit Hotel — ${hotel.hotelCode}'),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (dialogError != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: Theme.of(ctx).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        dialogError!,
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.onErrorContainer,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  AppTextField(controller: nameCtrl, label: 'Hotel Name *'),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(controller: ownerCtrl, label: 'Owner Name *'),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: emailCtrl,
+                    label: 'Owner Email *',
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(controller: cityCtrl, label: 'City'),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            AppButton(
+              label: submitting ? 'Saving...' : 'Update',
+              fullWidth: false,
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      if (nameCtrl.text.trim().length < 2) {
+                        setDialogState(
+                          () => dialogError = 'Hotel Name is required.',
+                        );
+                        return;
+                      }
+                      if (!AppInputValidators.isValidEmail(emailCtrl.text)) {
+                        setDialogState(
+                          () => dialogError = 'Enter a valid Owner Email.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        dialogError = null;
+                      });
+                      final ok = await cubit.updateHotel(hotel.id, {
+                        'name': nameCtrl.text.trim(),
+                        'ownerName': ownerCtrl.text.trim(),
+                        'ownerEmail': emailCtrl.text.trim(),
+                        if (cityCtrl.text.trim().isNotEmpty)
+                          'city': cityCtrl.text.trim(),
+                      });
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.of(ctx).pop();
+                      } else {
+                        setDialogState(() {
+                          submitting = false;
+                          dialogError =
+                              cubit.state.errorMessage ?? 'Update failed.';
+                        });
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    ownerCtrl.dispose();
+    emailCtrl.dispose();
+    cityCtrl.dispose();
+  }
+
+  Future<void> _confirmDeleteHotel(AdminHotelItem hotel) async {
+    final cubit = context.read<AdminDashboardCubit>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Hotel Permanently?'),
+        content: Text(
+          'This will permanently delete "${hotel.name}" (${hotel.hotelCode}), '
+          'all its vendor users, tables, QR codes, menu items, orders, and payments. '
+          'This action cannot be undone.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
-          AppButton(
-            label: 'Register',
-            fullWidth: false,
-            onPressed: () async {
-              final ok = await cubit.registerHotel({
-                'name': nameCtrl.text.trim(),
-                'slug': slugCtrl.text.trim(),
-                'ownerName': ownerCtrl.text.trim(),
-                'ownerEmail': emailCtrl.text.trim(),
-                if (vendorEmailCtrl.text.trim().isNotEmpty)
-                  'vendorUser': {
-                    'email': vendorEmailCtrl.text.trim(),
-                    'password': vendorPassCtrl.text,
-                    'fullName': ownerCtrl.text.trim().isNotEmpty
-                        ? ownerCtrl.text.trim()
-                        : nameCtrl.text.trim(),
-                  },
-              });
-              if (ok && ctx.mounted) {
-                Navigator.of(ctx).pop();
-              }
-            },
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete Everything'),
           ),
         ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    final ok = await cubit.deleteHotel(hotel.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Deleted "${hotel.name}" and its users.'
+              : 'Failed to delete "${hotel.name}".',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showUsersDialog() async {
+    final cubit = context.read<AdminDashboardCubit>();
+    final searchCtrl = TextEditingController();
+    String? roleFilter;
+    List<Map<String, dynamic>> users = await cubit.fetchUsers();
+    if (!mounted) {
+      searchCtrl.dispose();
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        bool loading = false;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> reload() async {
+              setDialogState(() => loading = true);
+              try {
+                users = await cubit.fetchUsers(
+                  role: roleFilter,
+                  search: searchCtrl.text,
+                );
+              } finally {
+                if (ctx.mounted) {
+                  setDialogState(() => loading = false);
+                }
+              }
+            }
+
+            return AlertDialog(
+              title: const Text('Manage Users'),
+              content: SizedBox(
+                width: 540,
+                height: 440,
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppTextField(
+                            controller: searchCtrl,
+                            label: 'Search email, name, or phone',
+                            prefixIcon: Icons.search,
+                            onFieldSubmitted: (_) => reload(),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        DropdownButton<String?>(
+                          value: roleFilter,
+                          hint: const Text('All Roles'),
+                          items: const [
+                            DropdownMenuItem(value: null, child: Text('All')),
+                            DropdownMenuItem(
+                              value: 'VENDOR',
+                              child: Text('Vendor'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'CUSTOMER',
+                              child: Text('Customer'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'ADMIN',
+                              child: Text('Admin'),
+                            ),
+                          ],
+                          onChanged: (val) {
+                            roleFilter = val;
+                            reload();
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Expanded(
+                      child: loading
+                          ? const AppLoadingIndicator(message: 'Loading users...')
+                          : users.isEmpty
+                          ? const Center(child: Text('No users found.'))
+                          : ListView.separated(
+                              itemCount: users.length,
+                              separatorBuilder: (_, _) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final u = users[index];
+                                final id = u['id']?.toString() ?? '';
+                                final email = u['email']?.toString() ?? '-';
+                                final name = u['fullName']?.toString() ?? '';
+                                final phone = u['phone']?.toString() ?? '';
+                                final role = u['role']?.toString() ?? '';
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(
+                                    name.isNotEmpty ? '$name ($role)' : role,
+                                  ),
+                                  subtitle: Text(
+                                    [email, if (phone.isNotEmpty) phone]
+                                        .join(' • '),
+                                  ),
+                                  trailing: IconButton(
+                                    icon: Icon(
+                                      Icons.delete_outline,
+                                      color: Theme.of(ctx).colorScheme.error,
+                                    ),
+                                    tooltip: 'Delete User',
+                                    onPressed: () async {
+                                      final ok = await cubit.deleteUser(id);
+                                      if (!ctx.mounted) return;
+                                      if (ok) {
+                                        await reload();
+                                      } else {
+                                        ScaffoldMessenger.of(ctx).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              cubit.state.errorMessage ??
+                                                  'Cannot delete user',
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    searchCtrl.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return BlocBuilder<AdminDashboardCubit, AdminDashboardState>(
+    return BlocConsumer<AdminDashboardCubit, AdminDashboardState>(
+      listenWhen: (prev, curr) =>
+          curr.errorMessage != null && prev.errorMessage != curr.errorMessage,
+      listener: (context, state) {
+        if (state.hotels.isNotEmpty && state.errorMessage != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(state.errorMessage!),
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+          );
+        }
+      },
       builder: (context, state) {
         return Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -132,6 +551,14 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                             search: val,
                           ),
                     ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  AppButton(
+                    label: 'Manage Users',
+                    icon: Icons.people_outline,
+                    variant: AppButtonVariant.secondary,
+                    fullWidth: false,
+                    onPressed: _showUsersDialog,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   AppButton(
@@ -203,6 +630,23 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                       );
                                     },
                                   ),
+                                  IconButton(
+                                    icon: const Icon(Icons.edit_outlined),
+                                    tooltip: 'Edit Hotel',
+                                    onPressed: () =>
+                                        _showEditHotelDialog(hotel),
+                                  ),
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.delete_outline,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
+                                    ),
+                                    tooltip: 'Delete Hotel & Users',
+                                    onPressed: () =>
+                                        _confirmDeleteHotel(hotel),
+                                  ),
                                   AppStatusBadge(
                                     label: hotel.status,
                                     tone: hotel.status == 'ACTIVE'
@@ -213,21 +657,42 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                   ),
                                   const SizedBox(width: AppSpacing.xs),
                                   PopupMenuButton<String>(
-                                    onSelected: (status) => context
-                                        .read<AdminDashboardCubit>()
-                                        .updateHotelStatus(hotel.id, status),
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
+                                    onSelected: (action) {
+                                      if (action == 'DELETE') {
+                                        _confirmDeleteHotel(hotel);
+                                      } else {
+                                        context
+                                            .read<AdminDashboardCubit>()
+                                            .updateHotelStatus(
+                                              hotel.id,
+                                              action,
+                                            );
+                                      }
+                                    },
+                                    itemBuilder: (ctx) => [
+                                      const PopupMenuItem(
                                         value: 'ACTIVE',
                                         child: Text('Activate'),
                                       ),
-                                      PopupMenuItem(
+                                      const PopupMenuItem(
                                         value: 'INACTIVE',
                                         child: Text('Deactivate'),
                                       ),
-                                      PopupMenuItem(
+                                      const PopupMenuItem(
                                         value: 'SUSPENDED',
                                         child: Text('Suspend'),
+                                      ),
+                                      const PopupMenuDivider(),
+                                      PopupMenuItem(
+                                        value: 'DELETE',
+                                        child: Text(
+                                          'Delete Hotel & Users',
+                                          style: TextStyle(
+                                            color: Theme.of(ctx)
+                                                .colorScheme
+                                                .error,
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),

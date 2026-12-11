@@ -10,6 +10,7 @@ import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
+import 'package:hotel_management/features/customer/home/presentation/pages/qr_scanner_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// QR-first Customer home screen:
@@ -67,12 +68,33 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) return;
     final uri = Uri.tryParse(trimmed);
-    if (uri != null && AppRoutes.isQrRoute(uri.path)) {
-      widget.onNavigate(uri.path);
-      return;
+    if (uri != null) {
+      if (uri.fragment.isNotEmpty) {
+        final fragPath = uri.fragment.startsWith('/')
+            ? uri.fragment
+            : '/${uri.fragment}';
+        if (AppRoutes.isQrRoute(fragPath)) {
+          widget.onNavigate(fragPath);
+          return;
+        }
+      }
+      if (AppRoutes.isQrRoute(uri.path)) {
+        widget.onNavigate(uri.path);
+        return;
+      }
     }
     // Treat direct token or hotelSlug as /qr/<token>
     widget.onNavigate('${AppRoutes.qrPrefix}/$trimmed');
+  }
+
+  Future<void> _scanWithCamera() async {
+    final scanned = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
+    );
+    if (scanned != null && scanned.isNotEmpty && mounted) {
+      _qrController.text = scanned;
+      _openQr(scanned);
+    }
   }
 
   @override
@@ -127,6 +149,12 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    AppButton(
+                      label: 'Scan Table QR with Camera',
+                      icon: Icons.qr_code_scanner_rounded,
+                      onPressed: _scanWithCamera,
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Row(

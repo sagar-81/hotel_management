@@ -149,7 +149,7 @@ class AdminHotelItem extends Equatable {
       name: (json['name'] as String?) ?? '',
       slug: (json['slug'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'ACTIVE',
-      currency: (json['currency'] as String?) ?? 'USD',
+      currency: (json['currency'] as String?) ?? 'INR',
       city: json['city'] as String?,
       country: json['country'] as String?,
       ownerName: json['ownerName'] as String?,

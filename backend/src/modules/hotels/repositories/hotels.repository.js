@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const { HotelStatus } = require('../../../core/constants/roles');
 const { Hotel, HotelUser, User } = require('../../../database/models');
+const { normalizePagination } = require('../../../core/utils/pagination');
 
 const ALLOWED_SORT_COLUMNS = new Set(['name', 'createdAt', 'updatedAt', 'status']);
 
@@ -25,11 +26,14 @@ class HotelsRepository {
         ? options.sortBy
         : 'createdAt';
 
+    const { limit, offset } = normalizePagination(options);
+    const sortOrder = options.sortOrder === 'ASC' ? 'ASC' : 'DESC';
+
     return Hotel.findAndCountAll({
       where,
-      limit: options.limit,
-      offset: (options.page - 1) * options.limit,
-      order: [[sortColumn, options.sortOrder]],
+      limit,
+      offset,
+      order: [[sortColumn, sortOrder]],
     });
   }
 

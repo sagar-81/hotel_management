@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
@@ -56,6 +57,23 @@ class _AdminSupportPageState extends State<AdminSupportPage> {
   }
 
   Future<void> _saveContact() async {
+    final email = _emailCtrl.text.trim();
+    final phone = _phoneCtrl.text.trim();
+    if (email.isNotEmpty && !AppInputValidators.isValidEmail(email)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a valid Support Email.')),
+      );
+      return;
+    }
+    if (phone.isNotEmpty && !AppInputValidators.isValidPhone10(phone)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Support Phone must be a 10-digit mobile number.'),
+        ),
+      );
+      return;
+    }
+
     setState(() => _savingContact = true);
     try {
       await _ds.updateAdminPlatformContact({
@@ -114,13 +132,17 @@ class _AdminSupportPageState extends State<AdminSupportPage> {
                       child: AppTextField(
                         controller: _emailCtrl,
                         label: 'Support Email',
+                        keyboardType: TextInputType.emailAddress,
                       ),
                     ),
                     SizedBox(
                       width: 200,
                       child: AppTextField(
                         controller: _phoneCtrl,
-                        label: 'Support Phone',
+                        label: 'Support Phone (10 digits)',
+                        keyboardType: TextInputType.phone,
+                        inputFormatters: AppInputValidators.phoneFormatters,
+                        maxLength: 10,
                       ),
                     ),
                     SizedBox(
