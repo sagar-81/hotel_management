@@ -3,8 +3,10 @@ const fs = require('fs/promises');
 const path = require('path');
 const { Router } = require('express');
 const { UserRole } = require('../../../core/constants/roles');
-const { ValidationError } = require('../../../core/errors/AppError');
-const { sendCreated } = require('../../../core/utils/response');
+const { NotFoundError, ValidationError } = require('../../../core/errors/AppError');
+const { sendCreated, sendSuccess } = require('../../../core/utils/response');
+const { Hotel } = require('../../../database/models');
+const { couponService } = require('../../coupons/coupon.service');
 const {
   authenticate,
   authorizeRoles,
@@ -159,6 +161,112 @@ router.post('/uploads/image', async (req, res, next) => {
       { url: fullUrl, path: publicPath, fileName },
       'Image uploaded successfully',
     );
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Dynamic Billing Settings (GST toggle & Platform Fee)
+router.get('/billing-settings', async (req, res, next) => {
+  try {
+    const hotel = await Hotel.findByPk(req.tenantId);
+    if (!hotel) throw new NotFoundError('Hotel not found');
+    sendSuccess(
+      res,
+      {
+        gstEnabled: Boolean(hotel.gstEnabled),
+        gstPercentage: String(hotel.gstPercentage ?? '5.00'),
+        platformFeeEnabled: Boolean(hotel.platformFeeEnabled),
+        platformFeeAmount: String(hotel.platformFeeAmount ?? '0.00'),
+      },
+      'Billing settings retrieved successfully',
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/billing-settings', async (req, res, next) => {
+  try {
+    const hotel = await Hotel.findByPk(req.tenantId);
+    if (!hotel) throw new NotFoundError('Hotel not found');
+
+    const gstEnabled = Boolean(req.body?.gstEnabled);
+    const gstPercentage = Number(req.body?.gstPercentage ?? hotel.gstPercentage ?? 5);
+    const platformFeeEnabled = Boolean(req.body?.platformFeeEnabled);
+    const platformFeeAmount = Number(
+      req.body?.platformFeeAmount ?? hotel.platformFeeAmount ?? 0,
+    );
+
+    if (!Number.isFinite(gstPercentage) || gstPercentage < 0 || gstPercentage > 50) {
+      throw new ValidationError('GST percentage must be between 0 and 50.');
+    }
+    if (!Number.isFinite(platformFeeAmount) || platformFeeAmount < 0 || platformFeeAmount > 1000) {
+      throw new ValidationError('Platform fee must be between 0 and 1000.');
+    }
+
+    await hotel.update({
+      gstEnabled,
+      gstPercentage: gstPercentage.toFixed(2),
+      taxRate: gstEnabled ? gstPercentage.toFixed(2) : '0.00',
+      platformFeeEnabled,
+      platformFeeAmount: platformFeeAmount.toFixed(2),
+    });
+
+    sendSuccess(
+      res,
+      {
+        gstEnabled: Boolean(hotel.gstEnabled),
+        gstPercentage: String(hotel.gstPercentage),
+        platformFeeEnabled: Boolean(hotel.platformFeeEnabled),
+        platformFeeAmount: String(hotel.platformFeeAmount),
+      },
+      'Billing settings updated successfully',
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Hotel Coupons CRUD
+router.get('/coupons', async (req, res, next) => {
+  try {
+    const coupons = await couponService.listByHotel(req.tenantId);
+    sendSuccess(res, coupons, 'Coupons retrieved successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/coupons', async (req, res, next) => {
+  try {
+    const coupon = await couponService.create(req.tenantId, req.body);
+    sendCreated(res, coupon, 'Coupon created successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/coupons/:id', async (req, res, next) => {
+  try {
+    const coupon = await couponService.update(
+      req.tenantId,
+      String(req.params.id),
+      req.body,
+    );
+    sendSuccess(res, coupon, 'Coupon updated successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/coupons/:id', async (req, res, next) => {
+  try {
+    const result = await couponService.remove(
+      req.tenantId,
+      String(req.params.id),
+    );
+    sendSuccess(res, result, 'Coupon deleted successfully');
   } catch (error) {
     next(error);
   }

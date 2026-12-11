@@ -18,6 +18,7 @@ const {
   razorpayProvider,
 } = require('../../payment-gateways/providers/razorpay.provider');
 const { notificationService } = require('../../notifications/services/notification.service');
+const { getSocketIO } = require('../../../realtime/socket');
 const { paymentRepository } = require('../repositories/payment.repository');
 
 function generateReceiptNumber() {
@@ -153,7 +154,7 @@ class PaymentService {
       throw new BadRequestError('Invalid payment signature');
     }
 
-    return sequelize.transaction(async (transaction) => {
+    const result = await sequelize.transaction(async (transaction) => {
       const updatedTx = await this.repo.updateTransaction(
         tx,
         {
@@ -182,8 +183,27 @@ class PaymentService {
         transaction,
       });
 
-      return { transaction: updatedTx, receipt, idempotentReplay: false };
+      return { transaction: updatedTx, receipt, idempotentReplay: false, order };
     });
+
+    const io = getSocketIO();
+    if (io && result.order) {
+      const payload = {
+        orderId: result.order.id,
+        hotelId: tx.hotelId,
+        orderNumber: result.order.orderNumber,
+        status: OrderStatus.PAID,
+        updatedAt: new Date().toISOString(),
+      };
+      io.to(`hotel:${tx.hotelId}`).emit('order:status_updated', payload);
+      io.to(`order:${result.order.id}`).emit('order:status_updated', payload);
+    }
+
+    return {
+      transaction: result.transaction,
+      receipt: result.receipt,
+      idempotentReplay: false,
+    };
   }
 
   async recordVendorCashPayment(hotelId, vendorUserId, input) {
@@ -202,7 +222,7 @@ class PaymentService {
       throw new BadRequestError('Order is already paid');
     }
 
-    return sequelize.transaction(async (transaction) => {
+    const result = await sequelize.transaction(async (transaction) => {
       const tx = await this.repo.createTransaction(
         {
           hotelId,
@@ -235,6 +255,21 @@ class PaymentService {
 
       return { transaction: tx, receipt, idempotentReplay: false };
     });
+
+    const io = getSocketIO();
+    if (io) {
+      const payload = {
+        orderId: order.id,
+        hotelId,
+        orderNumber: order.orderNumber,
+        status: OrderStatus.PAID,
+        updatedAt: new Date().toISOString(),
+      };
+      io.to(`hotel:${hotelId}`).emit('order:status_updated', payload);
+      io.to(`order:${order.id}`).emit('order:status_updated', payload);
+    }
+
+    return result;
   }
 
   async handleRazorpayWebhook(hotelId, rawBody, signature, payload) {

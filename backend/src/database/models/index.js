@@ -1,6 +1,7 @@
 const { sequelize } = require('../../config/database');
 const { AuditLog } = require('./AuditLog');
 const { Category } = require('./Category');
+const { Coupon } = require('./Coupon');
 const { CustomerFeedback } = require('./CustomerFeedback');
 const { DiningTable } = require('./DiningTable');
 const { Hotel } = require('./Hotel');
@@ -179,6 +180,10 @@ function initializeAssociations() {
   Hotel.hasMany(Notification, { foreignKey: 'hotelId', as: 'notifications' });
   Notification.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
 
+  // Hotel <-> Coupon
+  Hotel.hasMany(Coupon, { foreignKey: 'hotelId', as: 'coupons' });
+  Coupon.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
+
   associationsInitialized = true;
 }
 
@@ -198,6 +203,7 @@ module.exports = {
   HotelFeatureOverride,
   HotelPaymentGatewayConfig,
   Category,
+  Coupon,
   Product,
   ProductRating,
   HotelFaq,

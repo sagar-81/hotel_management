@@ -64,6 +64,12 @@ function initializeSocketIO(server) {
       }
     });
 
+    socket.on('order:join', (orderId) => {
+      if (typeof orderId === 'string' && orderId.trim().length > 0) {
+        void socket.join(`order:${orderId.trim()}`);
+      }
+    });
+
     const joinChatRoom = (ticketId) => {
       if (typeof ticketId === 'string' && ticketId.trim().length > 0) {
         const cleanId = ticketId.trim();

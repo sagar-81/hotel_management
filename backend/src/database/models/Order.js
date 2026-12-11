@@ -58,11 +58,28 @@ Order.init(
       defaultValue: '0.00',
       field: 'subtotal_amount',
     },
+    couponCode: {
+      type: DataTypes.STRING(32),
+      allowNull: true,
+      field: 'coupon_code',
+    },
+    discountAmount: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: false,
+      defaultValue: '0.00',
+      field: 'discount_amount',
+    },
     taxAmount: {
       type: DataTypes.DECIMAL(10, 2),
       allowNull: false,
       defaultValue: '0.00',
       field: 'tax_amount',
+    },
+    platformFeeAmount: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: false,
+      defaultValue: '0.00',
+      field: 'platform_fee_amount',
     },
     totalAmount: {
       type: DataTypes.DECIMAL(10, 2),

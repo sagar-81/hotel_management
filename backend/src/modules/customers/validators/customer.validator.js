@@ -13,6 +13,7 @@ const placeCustomerOrderSchema = z
     hotelSlug: z.string().trim().min(2).max(160).optional(),
     customerName: z.string().trim().min(2).max(120).optional(),
     customerPhone: z.string().trim().min(6).max(30).optional(),
+    couponCode: z.string().trim().max(32).optional().nullable(),
     items: z.array(orderItemInputSchema).min(1, 'At least one item is required').max(50),
     notes: z.string().trim().max(500).optional().nullable(),
   })

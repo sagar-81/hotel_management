@@ -95,6 +95,30 @@ Hotel.init(
       defaultValue: '0.00',
       field: 'tax_rate',
     },
+    gstEnabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: 'gst_enabled',
+    },
+    gstPercentage: {
+      type: DataTypes.DECIMAL(5, 2),
+      allowNull: false,
+      defaultValue: '5.00',
+      field: 'gst_percentage',
+    },
+    platformFeeEnabled: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: 'platform_fee_enabled',
+    },
+    platformFeeAmount: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: false,
+      defaultValue: '0.00',
+      field: 'platform_fee_amount',
+    },
     termsAndConditions: {
       type: DataTypes.TEXT,
       allowNull: true,

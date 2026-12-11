@@ -8,7 +8,7 @@ const {
 } = require('../../../core/errors/AppError');
 const { normalizePhone } = require('../../../core/utils/phone');
 const { buildPaginationMeta } = require('../../../core/utils/response');
-const { Hotel, Product, sequelize, User } = require('../../../database/models');
+const { Hotel, HotelFaq, Product, sequelize, User } = require('../../../database/models');
 const { getSocketIO } = require('../../../realtime/socket');
 const { notificationService } = require('../../notifications/services/notification.service');
 const { kotPrinterService } = require('../../orders/services/kot-printer.service');
@@ -66,6 +66,12 @@ function toPublicHotelSummary(hotel) {
     paymentMode: hotel.paymentMode ?? 'DIRECT_UPI',
     upiId: hotel.upiId ?? null,
     upiPayeeName: hotel.upiPayeeName ?? null,
+    gstEnabled: Boolean(hotel.gstEnabled),
+    gstPercentage: String(hotel.gstPercentage ?? '5.00'),
+    platformFeeEnabled: Boolean(hotel.platformFeeEnabled),
+    platformFeeAmount: String(hotel.platformFeeAmount ?? '0.00'),
+    termsAndConditions: hotel.termsAndConditions ?? null,
+    privacyPolicy: hotel.privacyPolicy ?? null,
   };
 }
 
@@ -86,7 +92,16 @@ class CustomerService {
       throw new NotFoundError('Invalid or inactive QR code');
     }
 
-    const menu = await this.repo.findPublicMenuByHotel(qr.hotel.id);
+    const [menu, faqs] = await Promise.all([
+      this.repo.findPublicMenuByHotel(qr.hotel.id),
+      HotelFaq.findAll({
+        where: { hotelId: qr.hotel.id, isActive: true },
+        order: [
+          ['sortOrder', 'ASC'],
+          ['createdAt', 'ASC'],
+        ],
+      }),
+    ]);
 
     return {
       hotel: toPublicHotelSummary(qr.hotel),
@@ -97,6 +112,7 @@ class CustomerService {
       },
       categories: menu.categories,
       products: menu.products.map(toPublicProductDto),
+      faqs,
     };
   }
 
@@ -106,12 +122,22 @@ class CustomerService {
       throw new NotFoundError('Hotel not found or unavailable');
     }
 
-    const menu = await this.repo.findPublicMenuByHotel(hotel.id);
+    const [menu, faqs] = await Promise.all([
+      this.repo.findPublicMenuByHotel(hotel.id),
+      HotelFaq.findAll({
+        where: { hotelId: hotel.id, isActive: true },
+        order: [
+          ['sortOrder', 'ASC'],
+          ['createdAt', 'ASC'],
+        ],
+      }),
+    ]);
 
     return {
       hotel: toPublicHotelSummary(hotel),
       categories: menu.categories,
       products: menu.products.map(toPublicProductDto),
+      faqs,
     };
   }
 
@@ -240,9 +266,30 @@ class CustomerService {
         });
       }
 
-      const taxRatePercent = Number(hotel.taxRate || 0);
-      const taxCents = Math.round((subtotalCents * taxRatePercent) / 100);
-      const totalCents = subtotalCents + taxCents;
+      let couponCode = null;
+      let discountCents = 0;
+      if (input.couponCode && String(input.couponCode).trim()) {
+        const { couponService } = require('../../coupons/coupon.service');
+        const applied = await couponService.validateAndComputeDiscount(
+          hotel.id,
+          input.couponCode,
+          subtotalCents,
+          transaction,
+        );
+        couponCode = applied.coupon.code;
+        discountCents = applied.discountCents;
+      }
+
+      const taxableCents = Math.max(0, subtotalCents - discountCents);
+      const gstEnabled = Boolean(hotel.gstEnabled);
+      const taxRatePercent = gstEnabled
+        ? Number(hotel.gstPercentage || 0)
+        : Number(hotel.taxRate || 0);
+      const taxCents = Math.round((taxableCents * taxRatePercent) / 100);
+      const platformFeeCents = hotel.platformFeeEnabled
+        ? Math.round(Number(hotel.platformFeeAmount || 0) * 100)
+        : 0;
+      const totalCents = taxableCents + taxCents + platformFeeCents;
 
       const orderNumber = generateOrderNumber();
 
@@ -259,7 +306,10 @@ class CustomerService {
           orderNumber,
           status: OrderStatus.PENDING,
           subtotalAmount: (subtotalCents / 100).toFixed(2),
+          couponCode,
+          discountAmount: (discountCents / 100).toFixed(2),
           taxAmount: (taxCents / 100).toFixed(2),
+          platformFeeAmount: (platformFeeCents / 100).toFixed(2),
           totalAmount: (totalCents / 100).toFixed(2),
           notes: input.notes ?? null,
         },
