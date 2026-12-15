@@ -16,6 +16,12 @@ function toHotelDto(hotel) {
     postalCode: hotel.postalCode ?? null,
     logoUrl: hotel.logoUrl ?? null,
     coverImageUrl: hotel.coverImageUrl ?? null,
+    images:
+      Array.isArray(hotel.images) && hotel.images.length > 0
+        ? hotel.images
+        : hotel.coverImageUrl
+          ? [hotel.coverImageUrl]
+          : [],
     category: hotel.category ?? null,
     currency: hotel.currency,
     taxRate: String(hotel.taxRate),

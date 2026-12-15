@@ -8,6 +8,7 @@ import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
+import 'package:hotel_management/core/widgets/multi_image_picker_section.dart';
 import 'package:hotel_management/features/admin/data/models/admin_models.dart';
 import 'package:hotel_management/features/admin/presentation/bloc/admin_dashboard_cubit.dart';
 import 'package:hotel_management/features/admin/presentation/pages/admin_hotel_operations_page.dart';
@@ -37,11 +38,13 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
   Future<void> _showRegisterDialog() async {
     final nameCtrl = TextEditingController();
     final slugCtrl = TextEditingController();
+    final addressCtrl = TextEditingController();
     final ownerCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final vendorEmailCtrl = TextEditingController();
     final vendorPassCtrl = TextEditingController();
     final cubit = context.read<AdminDashboardCubit>();
+    List<String> selectedImages = [];
     String? dialogError;
     bool submitting = false;
 
@@ -92,6 +95,20 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                   AppTextField(
                     controller: slugCtrl,
                     label: 'Hotel Slug * (e.g. grand-hotel)',
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: addressCtrl,
+                    label: 'Full Hotel Address *',
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  MultiImagePickerSection(
+                    images: selectedImages,
+                    uploadEndpoint: '/admin/uploads/image',
+                    title: 'Hotel Photos (2-5 recommended)',
+                    onChanged: (next) =>
+                        setDialogState(() => selectedImages = next),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   AppTextField(controller: ownerCtrl, label: 'Owner Name *'),
@@ -176,6 +193,13 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                         }
                       }
 
+                      final address = addressCtrl.text.trim();
+                      if (address.length < 4) {
+                        setDialogState(
+                          () => dialogError = 'Please enter a valid Hotel Address.',
+                        );
+                        return;
+                      }
                       setDialogState(() {
                         submitting = true;
                         dialogError = null;
@@ -184,6 +208,8 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                       final ok = await cubit.registerHotel({
                         'name': name,
                         'slug': slug,
+                        'address': address,
+                        if (selectedImages.isNotEmpty) 'images': selectedImages,
                         'ownerName': owner,
                         'ownerEmail': ownerEmail,
                         if (vendorEmail.isNotEmpty)
@@ -218,6 +244,7 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
     );
     nameCtrl.dispose();
     slugCtrl.dispose();
+    addressCtrl.dispose();
     ownerCtrl.dispose();
     emailCtrl.dispose();
     vendorEmailCtrl.dispose();
@@ -226,10 +253,12 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
 
   Future<void> _showEditHotelDialog(AdminHotelItem hotel) async {
     final nameCtrl = TextEditingController(text: hotel.name);
+    final addressCtrl = TextEditingController(text: hotel.address ?? '');
     final ownerCtrl = TextEditingController(text: hotel.ownerName);
     final emailCtrl = TextEditingController(text: hotel.ownerEmail);
     final cityCtrl = TextEditingController(text: hotel.city ?? '');
     final cubit = context.read<AdminDashboardCubit>();
+    List<String> selectedImages = List<String>.from(hotel.images);
     String? dialogError;
     bool submitting = false;
 
@@ -263,6 +292,20 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                     const SizedBox(height: AppSpacing.sm),
                   ],
                   AppTextField(controller: nameCtrl, label: 'Hotel Name *'),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: addressCtrl,
+                    label: 'Hotel Address',
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  MultiImagePickerSection(
+                    images: selectedImages,
+                    uploadEndpoint: '/admin/uploads/image',
+                    title: 'Hotel Photos (up to 5)',
+                    onChanged: (next) =>
+                        setDialogState(() => selectedImages = next),
+                  ),
                   const SizedBox(height: AppSpacing.sm),
                   AppTextField(controller: ownerCtrl, label: 'Owner Name *'),
                   const SizedBox(height: AppSpacing.sm),
@@ -306,6 +349,8 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                       });
                       final ok = await cubit.updateHotel(hotel.id, {
                         'name': nameCtrl.text.trim(),
+                        'address': addressCtrl.text.trim(),
+                        'images': selectedImages,
                         'ownerName': ownerCtrl.text.trim(),
                         'ownerEmail': emailCtrl.text.trim(),
                         if (cityCtrl.text.trim().isNotEmpty)
@@ -589,116 +634,256 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                         message:
                             'Register your first hotel tenant to get started.',
                       )
-                    : ListView.separated(
-                        itemCount: state.hotels.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: AppSpacing.sm),
-                        itemBuilder: (context, index) {
-                          final hotel = state.hotels[index];
-                          final isSuspended = hotel.status == 'SUSPENDED';
-                          return AppCard(
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      AdminHotelOperationsPage(hotel: hotel),
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = constraints.maxWidth;
+                          final cols = width >= 1260
+                              ? 4
+                              : width >= 900
+                              ? 3
+                              : width >= 540
+                              ? 2
+                              : 1;
+                          return GridView.builder(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: cols,
+                                  crossAxisSpacing: AppSpacing.sm,
+                                  mainAxisSpacing: AppSpacing.sm,
+                                  mainAxisExtent: 318,
+                                ),
+                            itemCount: state.hotels.length,
+                            itemBuilder: (context, index) {
+                              final hotel = state.hotels[index];
+                              final isSuspended = hotel.status == 'SUSPENDED';
+                              final coverImg = hotel.images.isNotEmpty
+                                  ? hotel.images.first
+                                  : hotel.coverImageUrl;
+                              return AppCard(
+                                padding: EdgeInsets.zero,
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          AdminHotelOperationsPage(hotel: hotel),
+                                    ),
+                                  );
+                                },
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Stack(
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: const BorderRadius.vertical(
+                                            top: Radius.circular(16),
+                                          ),
+                                          child: coverImg != null &&
+                                                  coverImg.isNotEmpty
+                                              ? Image.network(
+                                                  coverImg,
+                                                  height: 128,
+                                                  width: double.infinity,
+                                                  fit: BoxFit.cover,
+                                                  errorBuilder: (_, _, _) =>
+                                                      Container(
+                                                    height: 128,
+                                                    color: Colors.blue.shade50,
+                                                    child: const Icon(
+                                                      Icons.apartment_rounded,
+                                                      size: 42,
+                                                      color: Colors.blueAccent,
+                                                    ),
+                                                  ),
+                                                )
+                                              : Container(
+                                                  height: 128,
+                                                  color: Colors.blue.shade50,
+                                                  child: const Center(
+                                                    child: Icon(
+                                                      Icons.apartment_rounded,
+                                                      size: 42,
+                                                      color: Colors.blueAccent,
+                                                    ),
+                                                  ),
+                                                ),
+                                        ),
+                                        Positioned(
+                                          top: 8,
+                                          left: 8,
+                                          child: AppStatusBadge(
+                                            label: hotel.status,
+                                            tone: hotel.status == 'ACTIVE'
+                                                ? AppStatusTone.success
+                                                : isSuspended
+                                                ? AppStatusTone.error
+                                                : AppStatusTone.warning,
+                                          ),
+                                        ),
+                                        if (hotel.images.length > 1)
+                                          Positioned(
+                                            bottom: 8,
+                                            right: 8,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black87,
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              child: Text(
+                                                '+${hotel.images.length} photos',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${hotel.name} (${hotel.hotelCode})',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: textTheme.titleSmall
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              hotel.address?.isNotEmpty == true
+                                                  ? hotel.address!
+                                                  : '${hotel.city ?? 'Address not set'} • ${hotel.slug}',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: textTheme.bodySmall,
+                                            ),
+                                            if (hotel.ownerName != null &&
+                                                hotel.ownerName!.isNotEmpty) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                'Owner: ${hotel.ownerName}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: textTheme.bodySmall,
+                                              ),
+                                            ],
+                                            const Spacer(),
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.end,
+                                              children: [
+                                                IconButton(
+                                                  icon: const Icon(
+                                                    Icons.open_in_new,
+                                                    size: 20,
+                                                  ),
+                                                  tooltip:
+                                                      'Inspect Orders, Tables & QR',
+                                                  onPressed: () {
+                                                    Navigator.of(context).push(
+                                                      MaterialPageRoute<void>(
+                                                        builder: (_) =>
+                                                            AdminHotelOperationsPage(
+                                                          hotel: hotel,
+                                                        ),
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                                IconButton(
+                                                  icon: const Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 20,
+                                                  ),
+                                                  tooltip: 'Edit Hotel',
+                                                  onPressed: () =>
+                                                      _showEditHotelDialog(
+                                                        hotel,
+                                                      ),
+                                                ),
+                                                IconButton(
+                                                  icon: Icon(
+                                                    Icons.delete_outline,
+                                                    size: 20,
+                                                    color: Theme.of(
+                                                      context,
+                                                    ).colorScheme.error,
+                                                  ),
+                                                  tooltip: 'Delete Hotel & Users',
+                                                  onPressed: () =>
+                                                      _confirmDeleteHotel(
+                                                        hotel,
+                                                      ),
+                                                ),
+                                                PopupMenuButton<String>(
+                                                  onSelected: (action) {
+                                                    if (action == 'DELETE') {
+                                                      _confirmDeleteHotel(
+                                                        hotel,
+                                                      );
+                                                    } else {
+                                                      context
+                                                          .read<
+                                                            AdminDashboardCubit
+                                                          >()
+                                                          .updateHotelStatus(
+                                                            hotel.id,
+                                                            action,
+                                                          );
+                                                    }
+                                                  },
+                                                  itemBuilder: (ctx) => [
+                                                    const PopupMenuItem(
+                                                      value: 'ACTIVE',
+                                                      child: Text('Activate'),
+                                                    ),
+                                                    const PopupMenuItem(
+                                                      value: 'INACTIVE',
+                                                      child: Text('Deactivate'),
+                                                    ),
+                                                    const PopupMenuItem(
+                                                      value: 'SUSPENDED',
+                                                      child: Text('Suspend'),
+                                                    ),
+                                                    const PopupMenuDivider(),
+                                                    PopupMenuItem(
+                                                      value: 'DELETE',
+                                                      child: Text(
+                                                        'Delete Hotel & Users',
+                                                        style: TextStyle(
+                                                          color: Theme.of(
+                                                            ctx,
+                                                          ).colorScheme.error,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               );
                             },
-                            child: ListTile(
-                              title: Text(
-                                '${hotel.name} (${hotel.hotelCode})',
-                                style: textTheme.titleSmall,
-                              ),
-                              subtitle: Text(
-                                '${hotel.slug} • ${hotel.city ?? 'N/A'} • ${hotel.currency}',
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    icon: const Icon(Icons.open_in_new),
-                                    tooltip: 'Inspect Orders, Tables & QR',
-                                    onPressed: () {
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) =>
-                                              AdminHotelOperationsPage(
-                                            hotel: hotel,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.edit_outlined),
-                                    tooltip: 'Edit Hotel',
-                                    onPressed: () =>
-                                        _showEditHotelDialog(hotel),
-                                  ),
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .error,
-                                    ),
-                                    tooltip: 'Delete Hotel & Users',
-                                    onPressed: () =>
-                                        _confirmDeleteHotel(hotel),
-                                  ),
-                                  AppStatusBadge(
-                                    label: hotel.status,
-                                    tone: hotel.status == 'ACTIVE'
-                                        ? AppStatusTone.success
-                                        : isSuspended
-                                        ? AppStatusTone.error
-                                        : AppStatusTone.warning,
-                                  ),
-                                  const SizedBox(width: AppSpacing.xs),
-                                  PopupMenuButton<String>(
-                                    onSelected: (action) {
-                                      if (action == 'DELETE') {
-                                        _confirmDeleteHotel(hotel);
-                                      } else {
-                                        context
-                                            .read<AdminDashboardCubit>()
-                                            .updateHotelStatus(
-                                              hotel.id,
-                                              action,
-                                            );
-                                      }
-                                    },
-                                    itemBuilder: (ctx) => [
-                                      const PopupMenuItem(
-                                        value: 'ACTIVE',
-                                        child: Text('Activate'),
-                                      ),
-                                      const PopupMenuItem(
-                                        value: 'INACTIVE',
-                                        child: Text('Deactivate'),
-                                      ),
-                                      const PopupMenuItem(
-                                        value: 'SUSPENDED',
-                                        child: Text('Suspend'),
-                                      ),
-                                      const PopupMenuDivider(),
-                                      PopupMenuItem(
-                                        value: 'DELETE',
-                                        child: Text(
-                                          'Delete Hotel & Users',
-                                          style: TextStyle(
-                                            color: Theme.of(ctx)
-                                                .colorScheme
-                                                .error,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
                           );
                         },
                       ),

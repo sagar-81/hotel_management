@@ -80,6 +80,11 @@ Hotel.init(
       allowNull: true,
       field: 'cover_image_url',
     },
+    images: {
+      type: DataTypes.JSON,
+      allowNull: true,
+      defaultValue: [],
+    },
     category: {
       type: DataTypes.STRING(80),
       allowNull: true,

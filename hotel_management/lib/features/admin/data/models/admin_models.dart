@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:hotel_management/core/utils/media_url.dart';
 
 class AdminDashboardSummary extends Equatable {
   const AdminDashboardSummary({
@@ -125,10 +126,13 @@ class AdminHotelItem extends Equatable {
     required this.slug,
     required this.status,
     required this.currency,
+    this.address,
     this.city,
     this.country,
     this.ownerName,
     this.ownerEmail,
+    this.coverImageUrl,
+    this.images = const [],
   });
 
   final String id;
@@ -137,12 +141,20 @@ class AdminHotelItem extends Equatable {
   final String slug;
   final String status;
   final String currency;
+  final String? address;
   final String? city;
   final String? country;
   final String? ownerName;
   final String? ownerEmail;
+  final String? coverImageUrl;
+  final List<String> images;
 
   factory AdminHotelItem.fromJson(Map<String, dynamic> json) {
+    final parsedImages = resolveMediaUrlList(json['images']);
+    final cover = resolveMediaUrl(json['coverImageUrl']?.toString());
+    if (parsedImages.isEmpty && cover.isNotEmpty) {
+      parsedImages.add(cover);
+    }
     return AdminHotelItem(
       id: (json['id'] as String?) ?? '',
       hotelCode: (json['hotelCode'] as String?) ?? '',
@@ -150,15 +162,18 @@ class AdminHotelItem extends Equatable {
       slug: (json['slug'] as String?) ?? '',
       status: (json['status'] as String?) ?? 'ACTIVE',
       currency: (json['currency'] as String?) ?? 'INR',
+      address: json['address'] as String?,
       city: json['city'] as String?,
       country: json['country'] as String?,
       ownerName: json['ownerName'] as String?,
       ownerEmail: json['ownerEmail'] as String?,
+      coverImageUrl: cover.isNotEmpty ? cover : null,
+      images: parsedImages,
     );
   }
 
   @override
-  List<Object?> get props => [id, hotelCode, name, status];
+  List<Object?> get props => [id, hotelCode, name, status, address, images];
 }
 
 class SubscriptionPlanItem extends Equatable {

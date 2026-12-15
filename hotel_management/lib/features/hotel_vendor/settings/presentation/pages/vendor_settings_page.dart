@@ -11,6 +11,8 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
+import 'package:hotel_management/core/widgets/multi_image_picker_section.dart';
+import 'package:hotel_management/core/utils/external_launcher.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 
 class VendorSettingsPage extends StatefulWidget {
@@ -30,6 +32,8 @@ class VendorSettingsPage extends StatefulWidget {
 class _VendorSettingsPageState extends State<VendorSettingsPage> {
   final ApiClient _api = sl<ApiClient>();
   Map<String, dynamic>? _subscriptionSummary;
+  List<Map<String, dynamic>> _availablePlans = [];
+  Map<String, dynamic>? _platformContact;
   bool _loadingSub = true;
 
   // Dynamic Billing Settings
@@ -37,7 +41,10 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
   bool _platformFeeEnabled = false;
   final _gstPctCtrl = TextEditingController(text: '5.00');
   final _platformFeeCtrl = TextEditingController(text: '0.00');
+  final _addressCtrl = TextEditingController();
+  List<String> _hotelImages = [];
   bool _savingBilling = false;
+  bool _savingHotelDetails = false;
 
   // Hotel Coupons
   List<Map<String, dynamic>> _coupons = [];
@@ -53,6 +60,7 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
   void dispose() {
     _gstPctCtrl.dispose();
     _platformFeeCtrl.dispose();
+    _addressCtrl.dispose();
     super.dispose();
   }
 
@@ -338,16 +346,104 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
     }
   }
 
+  Future<void> _saveHotelDetails() async {
+    setState(() => _savingHotelDetails = true);
+    try {
+      await _api.put<Map<String, dynamic>>(
+        ApiEndpoints.vendorProfile,
+        data: {
+          'address': _addressCtrl.text.trim(),
+          'images': _hotelImages,
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Hotel address & photos updated!'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingHotelDetails = false);
+    }
+  }
+
+  Widget _buildHotelGalleryCard(TextTheme textTheme) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Hotel Address & Photos',
+            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Shown to customers at the top of your QR menu (up to 5 photos).',
+            style: textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: _addressCtrl,
+            label: 'Hotel Address',
+            maxLines: 2,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          MultiImagePickerSection(
+            images: _hotelImages,
+            uploadEndpoint: '/vendor/uploads/image',
+            title: 'Hotel Photos (up to 5)',
+            onChanged: (next) => setState(() => _hotelImages = next),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          AppButton(
+            label: _savingHotelDetails ? 'Saving...' : 'Save Hotel Details',
+            icon: Icons.save_outlined,
+            onPressed: _savingHotelDetails ? null : _saveHotelDetails,
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _loadProfile() async {
     try {
       final res = await _api.get<Map<String, dynamic>>(
         ApiEndpoints.vendorProfile,
       );
+      Map<String, dynamic>? contactData;
+      try {
+        final contactRes = await _api.get<Map<String, dynamic>>(
+          ApiEndpoints.vendorPlatformContact,
+        );
+        contactData = contactRes.data?['data'] as Map<String, dynamic>?;
+      } catch (_) {}
       final data = res.data?['data'] as Map<String, dynamic>? ?? {};
+      final rawImgs = data['images'] as List<dynamic>? ?? const [];
+      final imgs = rawImgs
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (imgs.isEmpty &&
+          data['coverImageUrl'] != null &&
+          data['coverImageUrl'].toString().trim().isNotEmpty) {
+        imgs.add(data['coverImageUrl'].toString().trim());
+      }
       if (mounted) {
         setState(() {
           _subscriptionSummary =
               data['subscriptionSummary'] as Map<String, dynamic>?;
+          _availablePlans = (data['availablePlans'] as List<dynamic>? ?? const [])
+              .cast<Map<String, dynamic>>();
+          _platformContact = contactData;
+          _addressCtrl.text = data['address']?.toString() ?? '';
+          _hotelImages = imgs;
           _loadingSub = false;
         });
       }
@@ -404,6 +500,8 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
                   ],
                 ),
               ),
+              const SizedBox(height: AppSpacing.md),
+              _buildHotelGalleryCard(textTheme),
               const SizedBox(height: AppSpacing.md),
               _buildSubscriptionCard(textTheme),
               const SizedBox(height: AppSpacing.md),
@@ -465,8 +563,15 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
     final daysRemaining = (sub['daysRemaining'] as num?)?.toInt() ?? 0;
     final progress = (sub['progress'] as num?)?.toDouble() ?? 1.0;
     final status = (sub['status'] as String?) ?? 'ACTIVE';
-    final planName = (sub['planName'] as String?) ?? 'Active Plan';
-    final billingCycle = (sub['billingCycle'] as String?) ?? 'MONTHLY';
+    final planName = (sub['planName'] as String?) ?? 'Free Starter';
+    final subType = (sub['subscriptionType'] as String?) ?? 'FREE';
+    final displayCycle =
+        (sub['displayCycle'] as String?) ??
+        (subType == 'FREE' ? 'FREE' : (sub['billingCycle'] as String?) ?? 'MONTHLY');
+    final maxTables = (sub['maxTables'] as num?)?.toInt();
+    final maxProducts = (sub['maxProducts'] as num?)?.toInt();
+    final adminPhone = _platformContact?['supportPhone']?.toString().trim();
+    final adminEmail = _platformContact?['supportEmail']?.toString().trim();
 
     final barColor = isPermanent
         ? AppColors.success
@@ -488,19 +593,21 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '$planName ($billingCycle)',
+                      '$planName ($displayCycle)',
                       style: textTheme.titleMedium,
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Daily Subscription Validity',
+                      maxTables != null || maxProducts != null
+                          ? 'Limits: ${maxTables ?? 'Unlimited'} tables • ${maxProducts ?? 'Unlimited'} products'
+                          : 'Daily Subscription Validity',
                       style: textTheme.bodySmall,
                     ),
                   ],
                 ),
               ),
               AppStatusBadge(
-                label: status,
+                label: subType == 'FREE' ? 'FREE' : status,
                 tone: status == 'ACTIVE'
                     ? AppStatusTone.success
                     : AppStatusTone.error,
@@ -513,7 +620,7 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
             children: [
               Text(
                 isPermanent
-                    ? 'Lifetime Access'
+                    ? (subType == 'FREE' ? 'Free Starter Plan' : 'Lifetime Access')
                     : '$daysRemaining ${daysRemaining == 1 ? 'Day' : 'Days'} Remaining',
                 style: textTheme.headlineSmall?.copyWith(color: barColor),
               ),
@@ -541,6 +648,119 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
             Text(
               'Expires on: ${sub['expiresAt'].toString().split('T').first}',
               style: textTheme.bodySmall,
+            ),
+          ],
+          if (_availablePlans.isNotEmpty) ...[
+            const Divider(height: 24),
+            Text(
+              'Available Plans',
+              style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            ..._availablePlans.map((p) {
+              final pName = p['name']?.toString() ?? 'Plan';
+              final pType = p['planType']?.toString() ?? 'PAID';
+              final mPrice = p['monthlyPrice']?.toString() ?? '0';
+              final yPrice = p['yearlyPrice']?.toString() ?? '0';
+              final tables = p['maxTables'];
+              final prods = p['maxProducts'];
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            pName,
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            '${tables ?? 'Unlimited'} tables • ${prods ?? 'Unlimited'} products',
+                            style: textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      pType == 'FREE'
+                          ? 'Free'
+                          : '₹$mPrice/mo\n₹$yPrice/yr',
+                      textAlign: TextAlign.right,
+                      style: textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+          if ((adminPhone != null && adminPhone.isNotEmpty) ||
+              (adminEmail != null && adminEmail.isNotEmpty)) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.primaryContainer.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Need to upgrade or purchase a plan?',
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Contact Main Admin directly to activate or extend your subscription:',
+                    style: textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (adminPhone != null && adminPhone.isNotEmpty)
+                        FilledButton.icon(
+                          onPressed: () => launchExternalContact(
+                            context,
+                            uriString: 'tel:$adminPhone',
+                            displayValue: adminPhone,
+                          ),
+                          icon: const Icon(Icons.call_rounded, size: 18),
+                          label: Text('Call $adminPhone'),
+                        ),
+                      if (adminEmail != null && adminEmail.isNotEmpty)
+                        OutlinedButton.icon(
+                          onPressed: () => launchExternalContact(
+                            context,
+                            uriString: 'mailto:$adminEmail',
+                            displayValue: adminEmail,
+                          ),
+                          icon: const Icon(Icons.email_outlined, size: 18),
+                          label: Text(adminEmail),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ],

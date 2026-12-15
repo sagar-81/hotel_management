@@ -81,6 +81,12 @@ Order.init(
       defaultValue: '0.00',
       field: 'platform_fee_amount',
     },
+    tipAmount: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: false,
+      defaultValue: '0.00',
+      field: 'tip_amount',
+    },
     totalAmount: {
       type: DataTypes.DECIMAL(10, 2),
       allowNull: false,

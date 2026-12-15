@@ -21,6 +21,8 @@ class RealtimeSocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   static final StreamController<Map<String, dynamic>> _orderStatusController =
       StreamController<Map<String, dynamic>>.broadcast();
+  static final StreamController<Map<String, dynamic>> _orderUpdatedController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   static Stream<Map<String, dynamic>> get stockUpdates =>
       _stockController.stream;
@@ -28,6 +30,8 @@ class RealtimeSocketService {
       _orderCreatedController.stream;
   static Stream<Map<String, dynamic>> get orderStatusUpdated =>
       _orderStatusController.stream;
+  static Stream<Map<String, dynamic>> get orderUpdated =>
+      _orderUpdatedController.stream;
 
   static String _socketOrigin() {
     final apiBase = sl<EnvConfig>().apiBaseUrl;
@@ -81,7 +85,7 @@ class RealtimeSocketService {
     _socket = io.io(
       origin,
       io.OptionBuilder()
-          .setTransports(['websocket'])
+          .setTransports(['websocket', 'polling'])
           .enableAutoConnect()
           .enableReconnection()
           .setAuth({if (token != null && token.isNotEmpty) 'token': token})
@@ -106,6 +110,12 @@ class RealtimeSocketService {
     _socket!.on('order:status_updated', (data) {
       if (data is Map) {
         _orderStatusController.add(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket!.on('order:updated', (data) {
+      if (data is Map) {
+        _orderUpdatedController.add(Map<String, dynamic>.from(data));
       }
     });
   }

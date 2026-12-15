@@ -736,7 +736,7 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Portions / Variants (Half, Full, etc.)',
+                              'Portions / Units (Half, Full, Ltr, Piece)',
                               style: textTheme.titleMedium,
                             ),
                           ),
@@ -744,6 +744,92 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                             onPressed: _showAddVariantDialog,
                             icon: const Icon(Icons.add, size: 18),
                             label: const Text('Add Portion'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ActionChip(
+                            label: const Text('+ Half / Full'),
+                            onPressed: () {
+                              setState(() {
+                                if (!_variants.any((v) => v['name'] == 'Half')) {
+                                  _variants.add({
+                                    'name': 'Half',
+                                    'priceDelta': '0.00',
+                                    'isDefault': _variants.isEmpty,
+                                  });
+                                }
+                                if (!_variants.any((v) => v['name'] == 'Full')) {
+                                  _variants.add({
+                                    'name': 'Full',
+                                    'priceDelta': '60.00',
+                                    'isDefault': false,
+                                  });
+                                }
+                              });
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('+ 500 ml / 1 Ltr'),
+                            onPressed: () {
+                              setState(() {
+                                if (!_variants.any((v) => v['name'] == '500 ml')) {
+                                  _variants.add({
+                                    'name': '500 ml',
+                                    'priceDelta': '0.00',
+                                    'isDefault': _variants.isEmpty,
+                                  });
+                                }
+                                if (!_variants.any((v) => v['name'] == '1 Ltr')) {
+                                  _variants.add({
+                                    'name': '1 Ltr',
+                                    'priceDelta': '10.00',
+                                    'isDefault': false,
+                                  });
+                                }
+                              });
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('+ 250 gm / 500 gm'),
+                            onPressed: () {
+                              setState(() {
+                                if (!_variants.any((v) => v['name'] == '250 gm')) {
+                                  _variants.add({
+                                    'name': '250 gm',
+                                    'priceDelta': '0.00',
+                                    'isDefault': _variants.isEmpty,
+                                  });
+                                }
+                                if (!_variants.any((v) => v['name'] == '500 gm')) {
+                                  _variants.add({
+                                    'name': '500 gm',
+                                    'priceDelta': '30.00',
+                                    'isDefault': false,
+                                  });
+                                }
+                              });
+                            },
+                          ),
+                          ActionChip(
+                            label: const Text('+ Per Piece / Plate'),
+                            onPressed: () {
+                              setState(() {
+                                if (!_variants.any(
+                                  (v) => v['name'] == 'Per Piece',
+                                )) {
+                                  _variants.add({
+                                    'name': 'Per Piece',
+                                    'priceDelta': '0.00',
+                                    'isDefault': _variants.isEmpty,
+                                  });
+                                }
+                              });
+                            },
                           ),
                         ],
                       ),

@@ -3,6 +3,7 @@ import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
+import 'package:hotel_management/features/customer/hotel_menu/data/models/hotel_menu_models.dart';
 
 /// Live order tracking card with a 4-step progress bar and prominent Pay Now CTA.
 class OrderProgressCard extends StatelessWidget {
@@ -10,12 +11,16 @@ class OrderProgressCard extends StatelessWidget {
     required this.order,
     required this.currency,
     required this.onPayNow,
+    this.onAddMoreItems,
+    this.onUpdateTip,
     super.key,
   });
 
-  final Map<String, dynamic> order;
+  final CustomerOrder order;
   final String currency;
   final VoidCallback onPayNow;
+  final VoidCallback? onAddMoreItems;
+  final ValueChanged<double>? onUpdateTip;
 
   int _stepIndex(String status) {
     switch (status.toUpperCase()) {
@@ -38,16 +43,16 @@ class OrderProgressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = (order['status']?.toString() ?? 'PLACED').toUpperCase();
-    final paymentStatus =
-        (order['paymentStatus']?.toString() ?? '').toUpperCase();
-    final isPaid = status == 'PAID' || paymentStatus == 'PAID';
-    final isCancelled = status == 'CANCELLED' || status == 'REJECTED';
+    final status = order.status;
+    final isPaid = order.isPaid;
+    final isCancelled = order.isCancelled;
     final step = _stepIndex(status);
-    final items = (order['items'] as List<dynamic>? ?? [])
-        .map((e) => e as Map<String, dynamic>)
-        .toList();
-    final total = order['totalAmount']?.toString() ?? '0.00';
+    final total = order.totalAmount;
+    final discountAmt = double.tryParse(order.discountAmount) ?? 0.0;
+    final taxAmt = double.tryParse(order.taxAmount) ?? 0.0;
+    final platformFeeAmt = double.tryParse(order.platformFeeAmount) ?? 0.0;
+    final tipAmt = double.tryParse(order.tipAmount) ?? 0.0;
+    final timestamp = order.createdAt ?? order.updatedAt;
 
     const steps = [
       ('Placed', Icons.receipt_long_rounded),
@@ -93,7 +98,7 @@ class OrderProgressCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Order #${order['orderNumber'] ?? ''}',
+                      'Order #${order.orderNumber}',
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -108,12 +113,9 @@ class OrderProgressCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (extractOrderTimestamp(order) != null) ...[
+                    if (timestamp != null && timestamp.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      OrderDateTimeBadge(
-                        timestamp: extractOrderTimestamp(order),
-                        compact: true,
-                      ),
+                      OrderDateTimeBadge(timestamp: timestamp, compact: true),
                     ],
                   ],
                 ),
@@ -166,11 +168,11 @@ class OrderProgressCard extends StatelessWidget {
               }),
             ),
           ],
-          if (items.isNotEmpty) ...[
+          if (order.items.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
             const Divider(height: 1),
             const SizedBox(height: AppSpacing.xs),
-            ...items.take(4).map(
+            ...order.items.map(
               (item) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Row(
@@ -178,13 +180,13 @@ class OrderProgressCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        '${item['quantity']} × ${item['productName'] ?? item['name'] ?? 'Item'}',
+                        '${item.quantity} × ${item.productName}',
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
                     Text(
-                      '₹${item['lineTotal'] ?? item['unitPrice'] ?? ''}',
+                      '₹${item.lineTotal}',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -194,32 +196,33 @@ class OrderProgressCard extends StatelessWidget {
               ),
             ),
             const Divider(height: 12),
-            _BillLine(
-              label: 'Item Subtotal',
-              value: '₹${order['subtotalAmount'] ?? total}',
-            ),
-            if ((double.tryParse(order['discountAmount']?.toString() ?? '0') ?? 0) > 0)
+            _BillLine(label: 'Item Subtotal', value: '₹${order.subtotalAmount}'),
+            if (discountAmt > 0)
               _BillLine(
-                label: 'Coupon (${order['couponCode'] ?? 'DISCOUNT'})',
-                value: '- ₹${order['discountAmount']}',
+                label: 'Coupon (${order.couponCode ?? 'DISCOUNT'})',
+                value: '- ₹${order.discountAmount}',
                 valueColor: AppColors.success,
               ),
-            if ((double.tryParse(order['taxAmount']?.toString() ?? '0') ?? 0) > 0) ...[
+            if (taxAmt > 0) ...[
               _BillLine(
                 label: 'CGST',
-                value:
-                    '₹${((double.tryParse(order['taxAmount']?.toString() ?? '0') ?? 0) / 2).toStringAsFixed(2)}',
+                value: '₹${(taxAmt / 2).toStringAsFixed(2)}',
               ),
               _BillLine(
                 label: 'SGST',
-                value:
-                    '₹${((double.tryParse(order['taxAmount']?.toString() ?? '0') ?? 0) / 2).toStringAsFixed(2)}',
+                value: '₹${(taxAmt / 2).toStringAsFixed(2)}',
               ),
             ],
-            if ((double.tryParse(order['platformFeeAmount']?.toString() ?? '0') ?? 0) > 0)
+            if (platformFeeAmt > 0)
               _BillLine(
                 label: 'Platform Fee',
-                value: '₹${order['platformFeeAmount']}',
+                value: '₹${order.platformFeeAmount}',
+              ),
+            if (tipAmt > 0)
+              _BillLine(
+                label: 'Tip for Hotel',
+                value: '₹${order.tipAmount}',
+                valueColor: AppColors.success,
               ),
             const SizedBox(height: 4),
             Row(
@@ -242,25 +245,72 @@ class OrderProgressCard extends StatelessWidget {
             ),
           ],
           if (!isPaid && !isCancelled) ...[
+            if (onUpdateTip != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                'Add Tip for Hotel (Optional)',
+                style: Theme.of(
+                  context,
+                ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final amt in [0.0, 10.0, 20.0, 50.0, 100.0])
+                    ChoiceChip(
+                      label: Text(amt == 0 ? 'No Tip' : '₹${amt.toInt()}'),
+                      selected: tipAmt == amt,
+                      onSelected: (_) => onUpdateTip!(amt),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.success,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+            Row(
+              children: [
+                if (onAddMoreItems != null) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: onAddMoreItems,
+                      icon: const Icon(Icons.add_shopping_cart_rounded),
+                      label: const Text(
+                        'Add More Items',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.success,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: onPayNow,
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                    label: Text(
+                      'Pay Now • ₹$total',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              onPressed: onPayNow,
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              label: Text(
-                'Pay Now • ₹$total',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                ),
-              ),
+              ],
             ),
           ],
         ],
@@ -289,9 +339,9 @@ class _BillLine extends StatelessWidget {
         children: [
           Text(
             label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
           ),
           Text(
             value,

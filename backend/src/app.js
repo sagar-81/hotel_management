@@ -47,8 +47,16 @@ function createApp() {
   app.use(express.json({ limit: '8mb' }));
   app.use(express.urlencoded({ extended: true, limit: '8mb' }));
 
-  // Serve uploaded dish photos
-  app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
+  // Serve uploaded hotel & dish photos with open CORS/CORP for Web CanvasKit & mobile
+  app.use(
+    '/uploads',
+    (_req, res, next) => {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      next();
+    },
+    express.static(path.resolve(__dirname, '../uploads')),
+  );
 
   // Global rate limiter
   app.use(apiRateLimiter);

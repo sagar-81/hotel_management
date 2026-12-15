@@ -87,6 +87,31 @@ class CustomerController {
       next(error);
     }
   }
+
+  async appendOrderItems(req, res, next) {
+    try {
+      const updated = await customerService.appendItemsToOrder(
+        String(req.params.id),
+        req.body,
+        { isVendor: false },
+      );
+      sendSuccess(res, updated, 'Items added to order successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateOrderTip(req, res, next) {
+    try {
+      const updated = await customerService.updateOrderTip(
+        String(req.params.id),
+        req.body.tipAmount,
+      );
+      sendSuccess(res, updated, 'Tip updated successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 const customerController = new CustomerController();

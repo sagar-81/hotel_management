@@ -40,6 +40,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   final Set<String> _announcedOrderIds = {};
   StreamSubscription<Map<String, dynamic>>? _orderSub;
   StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
+  StreamSubscription<Map<String, dynamic>>? _orderUpdatedSub;
 
   @override
   void initState() {
@@ -77,6 +78,19 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
         }).toList();
       });
     });
+    _orderUpdatedSub = RealtimeSocketService.orderUpdated.listen((event) {
+      final orderId = event['orderId']?.toString();
+      final updatedOrder = event['order'] as Map<String, dynamic>?;
+      if (orderId == null || updatedOrder == null || !mounted) return;
+      setState(() {
+        _orders = _orders.map((o) {
+          if (o['id']?.toString() == orderId) {
+            return updatedOrder;
+          }
+          return o;
+        }).toList();
+      });
+    });
     _loadOrders(initial: true);
   }
 
@@ -84,7 +98,231 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   void dispose() {
     _orderSub?.cancel();
     _orderStatusSub?.cancel();
+    _orderUpdatedSub?.cancel();
     super.dispose();
+  }
+
+  Future<void> _showAddItemToOrderDialog(Map<String, dynamic> order) async {
+    final orderId = order['id']?.toString();
+    if (orderId == null || orderId.isEmpty) return;
+    List<Map<String, dynamic>> products = [];
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        ApiEndpoints.vendorMenuProducts,
+        queryParameters: {'limit': 200},
+      );
+      products = (res.data?['data'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load products: $e')),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    String search = '';
+    Map<String, dynamic>? selectedProduct =
+        products.isNotEmpty ? products.first : null;
+    String? selectedVariant;
+    int qty = 1;
+    bool submitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final filtered = search.trim().isEmpty
+              ? products
+              : products
+                  .where(
+                    (p) => (p['name']?.toString().toLowerCase() ?? '').contains(
+                      search.trim().toLowerCase(),
+                    ),
+                  )
+                  .toList();
+          final variants =
+              (selectedProduct?['variants'] as List<dynamic>? ?? [])
+                  .cast<Map<String, dynamic>>();
+
+          return AlertDialog(
+            title: Text('Add Item to #${order['orderNumber'] ?? ''}'),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      decoration: const InputDecoration(
+                        labelText: 'Search dish / water bottle / item',
+                        prefixIcon: Icon(Icons.search),
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (v) {
+                        setDialogState(() {
+                          search = v;
+                          if (filtered.isNotEmpty &&
+                              !filtered.contains(selectedProduct)) {
+                            selectedProduct = filtered.first;
+                            selectedVariant = null;
+                          }
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    if (filtered.isEmpty)
+                      const Text('No matching products found.')
+                    else
+                      DropdownButtonFormField<Map<String, dynamic>>(
+                        initialValue: filtered.contains(selectedProduct)
+                            ? selectedProduct
+                            : filtered.first,
+                        decoration: const InputDecoration(
+                          labelText: 'Select Product',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: filtered
+                            .map(
+                              (p) => DropdownMenuItem(
+                                value: p,
+                                child: Text(
+                                  '${p['name']} (₹${p['price'] ?? '0'})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (p) {
+                          setDialogState(() {
+                            selectedProduct = p;
+                            selectedVariant = null;
+                          });
+                        },
+                      ),
+                    if (variants.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedVariant ??
+                            variants.first['name']?.toString(),
+                        decoration: const InputDecoration(
+                          labelText: 'Portion / Unit',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: variants
+                            .map(
+                              (v) => DropdownMenuItem(
+                                value: v['name']?.toString(),
+                                child: Text(
+                                  '${v['name']} (+₹${v['priceDelta'] ?? '0'})',
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) =>
+                            setDialogState(() => selectedVariant = v),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Text(
+                          'Quantity:',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          onPressed: qty > 1
+                              ? () => setDialogState(() => qty--)
+                              : null,
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                        Text(
+                          '$qty',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => setDialogState(() => qty++),
+                          icon: const Icon(Icons.add_circle_outline),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                onPressed: submitting || selectedProduct == null
+                    ? null
+                    : () async {
+                        setDialogState(() => submitting = true);
+                        try {
+                          final vName = variants.isNotEmpty
+                              ? (selectedVariant ??
+                                    variants.first['name']?.toString())
+                              : null;
+                          final res = await _api.post<Map<String, dynamic>>(
+                            '${ApiEndpoints.vendorOrders}/$orderId/items',
+                            data: {
+                              'items': [
+                                {
+                                  'productId': selectedProduct!['id'],
+                                  'quantity': qty,
+                                  if (vName != null && vName.isNotEmpty)
+                                    'variantName': vName,
+                                },
+                              ],
+                            },
+                          );
+                          final updated =
+                              res.data?['data'] as Map<String, dynamic>?;
+                          if (updated != null && mounted) {
+                            setState(() {
+                              _orders = _orders.map((o) {
+                                return o['id']?.toString() == orderId
+                                    ? updated
+                                    : o;
+                              }).toList();
+                            });
+                          }
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Item added to order bill! Customer notified live.',
+                                ),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setDialogState(() => submitting = false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Failed: $e')),
+                            );
+                          }
+                        }
+                      },
+                icon: const Icon(Icons.add_shopping_cart_rounded),
+                label: Text(submitting ? 'Adding...' : 'Add to Bill'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _loadOrders({required bool initial}) async {
@@ -617,6 +855,16 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   fullWidth: false,
                   onPressed: () => _sendToThermalPrinter(o['id'].toString()),
                 ),
+                if (!isPaid &&
+                    status != 'CANCELLED' &&
+                    status != 'REJECTED')
+                  AppButton(
+                    label: 'Add Item to Bill',
+                    icon: Icons.add_shopping_cart_outlined,
+                    variant: AppButtonVariant.secondary,
+                    fullWidth: false,
+                    onPressed: () => _showAddItemToOrderDialog(o),
+                  ),
                 if (nextStatus != null)
                   AppButton(
                     label: 'Mark $nextStatus',

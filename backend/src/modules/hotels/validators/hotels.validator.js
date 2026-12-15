@@ -36,6 +36,7 @@ const createHotelSchema = z.object({
   postalCode: z.string().trim().max(20).optional().nullable(),
   logoUrl: z.string().trim().url().max(512).optional().nullable(),
   coverImageUrl: z.string().trim().url().max(512).optional().nullable(),
+  images: z.array(z.string().trim().min(1).max(512)).max(5).optional(),
   category: z.string().trim().max(80).optional().nullable(),
   currency: z.string().trim().length(3).toUpperCase().default('INR'),
   taxRate: z
@@ -78,6 +79,7 @@ const updateHotelSchema = z.object({
   postalCode: z.string().trim().max(20).optional().nullable(),
   logoUrl: z.string().trim().url().max(512).optional().nullable(),
   coverImageUrl: z.string().trim().url().max(512).optional().nullable(),
+  images: z.array(z.string().trim().min(1).max(512)).max(5).optional(),
   category: z.string().trim().max(80).optional().nullable(),
   currency: z.string().trim().length(3).toUpperCase().optional(),
   taxRate: z

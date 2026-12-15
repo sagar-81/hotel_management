@@ -74,6 +74,20 @@ class OrderController {
       next(error);
     }
   }
+
+  async appendItems(req, res, next) {
+    try {
+      const { customerService } = require('../../customers/services/customer.service');
+      const updated = await customerService.appendItemsToOrder(
+        String(req.params.id),
+        req.body,
+        { hotelId: req.tenantId, isVendor: true },
+      );
+      sendSuccess(res, updated, 'Items added to order bill successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 const orderController = new OrderController();

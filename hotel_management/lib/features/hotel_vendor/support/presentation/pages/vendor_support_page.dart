@@ -10,6 +10,7 @@ import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/support/data/datasources/support_remote_datasource.dart';
 import 'package:hotel_management/features/support/data/models/support_models.dart';
 import 'package:hotel_management/features/support/presentation/bloc/live_chat_cubit.dart';
+import 'package:hotel_management/core/utils/external_launcher.dart';
 import 'package:hotel_management/features/support/presentation/widgets/live_chat_panel.dart';
 
 class VendorSupportPage extends StatefulWidget {
@@ -177,6 +178,18 @@ class _VendorSupportPageState extends State<VendorSupportPage> {
               subtitle: Text(
                 'Email: ${_platformContact?.supportEmail ?? 'Not set'}  •  Phone: ${_platformContact?.supportPhone ?? 'Not set'}',
               ),
+              trailing: (_platformContact?.supportPhone != null &&
+                      _platformContact!.supportPhone!.trim().isNotEmpty)
+                  ? FilledButton.icon(
+                      onPressed: () => launchExternalContact(
+                        context,
+                        uriString: 'tel:${_platformContact!.supportPhone!.trim()}',
+                        displayValue: _platformContact!.supportPhone!.trim(),
+                      ),
+                      icon: const Icon(Icons.call_rounded, size: 18),
+                      label: const Text('Call'),
+                    )
+                  : null,
             ),
           ),
           const SizedBox(height: AppSpacing.md),

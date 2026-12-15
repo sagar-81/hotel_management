@@ -1,5 +1,10 @@
 const { Router } = require('express');
+const crypto = require('crypto');
+const fs = require('fs/promises');
+const path = require('path');
 const { z } = require('zod');
+const { ValidationError } = require('../../../core/errors/AppError');
+const { sendCreated } = require('../../../core/utils/response');
 const { HotelStatus, OrderStatus, UserRole } = require('../../../core/constants/roles');
 const {
   authenticate,
@@ -354,5 +359,53 @@ router.delete(
   validateRequest({ params: uuidParamSchema }),
   (req, res, next) => adminController.deleteUser(req, res, next),
 );
+
+const ALLOWED_HOTEL_IMAGE_EXT = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+router.post('/uploads/image', async (req, res, next) => {
+  try {
+    const mimeType = String(req.body?.mimeType || '').toLowerCase();
+    const ext = ALLOWED_HOTEL_IMAGE_EXT[mimeType];
+    if (!ext) {
+      throw new ValidationError(
+        'Only JPG, PNG, WEBP, or GIF images are supported.',
+      );
+    }
+
+    const rawBase64 = String(req.body?.dataBase64 || '').replace(
+      /^data:image\/\w+;base64,/,
+      '',
+    );
+    if (!rawBase64) {
+      throw new ValidationError('Image data is required.');
+    }
+
+    const buffer = Buffer.from(rawBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+      throw new ValidationError('Image size must be between 1 byte and 5 MB.');
+    }
+
+    const uploadsDir = path.resolve(__dirname, '../../../../uploads/hotels');
+    await fs.mkdir(uploadsDir, { recursive: true });
+    const fileName = `${crypto.randomUUID()}.${ext}`;
+    await fs.writeFile(path.join(uploadsDir, fileName), buffer);
+
+    const publicPath = `/uploads/hotels/${fileName}`;
+    const fullUrl = `${req.protocol}://${req.get('host')}${publicPath}`;
+    sendCreated(
+      res,
+      { url: fullUrl, path: publicPath, fileName },
+      'Image uploaded successfully',
+    );
+  } catch (error) {
+    next(error);
+  }
+});
 
 module.exports = { adminRoutes: router };

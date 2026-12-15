@@ -8,6 +8,9 @@ const {
 } = require('../../../core/validators/common.validator');
 const { orderController } = require('../controllers/order.controller');
 const { updateOrderStatusSchema } = require('../validators/order.validator');
+const {
+  appendOrderItemsSchema,
+} = require('../../customers/validators/customer.validator');
 
 const router = Router();
 
@@ -54,6 +57,12 @@ router.patch(
   '/:id/status',
   validateRequest({ params: uuidParamSchema, body: updateOrderStatusSchema }),
   (req, res, next) => orderController.updateStatus(req, res, next),
+);
+
+router.post(
+  '/:id/items',
+  validateRequest({ params: uuidParamSchema, body: appendOrderItemsSchema }),
+  (req, res, next) => orderController.appendItems(req, res, next),
 );
 
 module.exports = { vendorOrderRoutes: router };

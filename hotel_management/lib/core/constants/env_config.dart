@@ -19,7 +19,10 @@ class EnvConfig {
         : Environment.dev;
 
     const customBaseUrl = String.fromEnvironment('API_BASE_URL');
-    final devHost = kIsWeb ? 'localhost' : '192.168.31.19';
+    final webHost = (kIsWeb && Uri.base.host.isNotEmpty)
+        ? Uri.base.host
+        : 'localhost';
+    final devHost = kIsWeb ? webHost : '192.168.31.19';
     final defaultBaseUrl = environment == Environment.prod
         ? 'https://api.hotelflow.example.com/v1'
         : 'http://$devHost:3000/api/v1';

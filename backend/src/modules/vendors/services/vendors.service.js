@@ -5,19 +5,53 @@ const { orderRepository } = require('../../orders/repositories/order.repository'
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function buildSubscriptionSummary(sub) {
-  if (!sub) return null;
+  if (!sub) {
+    return {
+      id: null,
+      planName: 'Free Starter',
+      planCode: 'FREE_STARTER',
+      planType: 'FREE',
+      billingCycle: 'FREE',
+      displayCycle: 'FREE',
+      subscriptionType: 'FREE',
+      status: 'ACTIVE',
+      isPermanent: true,
+      maxTables: 2,
+      maxProducts: 10,
+      monthlyPrice: '0.00',
+      yearlyPrice: '0.00',
+      startsAt: null,
+      expiresAt: null,
+      totalDays: null,
+      daysRemaining: null,
+      progress: 1,
+    };
+  }
   const now = new Date();
   const startsAt = sub.startsAt ? new Date(sub.startsAt) : new Date(sub.createdAt);
   const expiresAt = sub.expiresAt ? new Date(sub.expiresAt) : null;
+  const isFree =
+    sub.subscriptionType === 'FREE' || sub.plan?.planType === 'FREE';
+  const displayCycle = isFree ? 'FREE' : sub.billingCycle;
+
+  const baseInfo = {
+    id: sub.id,
+    planName: sub.plan?.name || (isFree ? 'Free Starter' : 'Active Plan'),
+    planCode: sub.plan?.code || (isFree ? 'FREE_STARTER' : 'PLAN'),
+    planType: sub.plan?.planType || (isFree ? 'FREE' : 'PAID'),
+    billingCycle: sub.billingCycle,
+    displayCycle,
+    subscriptionType: sub.subscriptionType,
+    status: sub.status,
+    maxTables: sub.plan?.maxTables ?? (isFree ? 2 : null),
+    maxProducts: sub.plan?.maxProducts ?? (isFree ? 10 : null),
+    monthlyPrice: String(sub.plan?.monthlyPrice ?? '0.00'),
+    yearlyPrice: String(sub.plan?.yearlyPrice ?? '0.00'),
+  };
 
   if (sub.isPermanent || !expiresAt) {
     return {
-      id: sub.id,
-      planName: sub.plan?.name || 'Lifetime Plan',
-      planCode: sub.plan?.code || 'LIFETIME',
-      billingCycle: sub.billingCycle,
-      subscriptionType: sub.subscriptionType,
-      status: sub.status,
+      ...baseInfo,
       isPermanent: true,
       startsAt,
       expiresAt: null,
@@ -34,12 +68,7 @@ function buildSubscriptionSummary(sub) {
   );
 
   return {
-    id: sub.id,
-    planName: sub.plan?.name || 'Active Plan',
-    planCode: sub.plan?.code || 'PLAN',
-    billingCycle: sub.billingCycle,
-    subscriptionType: sub.subscriptionType,
-    status: sub.status,
+    ...baseInfo,
     isPermanent: false,
     startsAt,
     expiresAt,
@@ -59,18 +88,23 @@ class VendorsService {
   }
 
   async getHotelProfile(hotelId) {
-    const [hotel, latestSub] = await Promise.all([
+    const [hotel, latestSub, availablePlans] = await Promise.all([
       hotelsService.getHotelById(hotelId),
       Subscription.findOne({
         where: { hotelId },
         include: [{ model: SubscriptionPlan, as: 'plan' }],
         order: [['createdAt', 'DESC']],
       }).catch(() => null),
+      SubscriptionPlan.findAll({
+        where: { isActive: true },
+        order: [['monthlyPrice', 'ASC']],
+      }).catch(() => []),
     ]);
     const plain = hotel?.toJSON ? hotel.toJSON() : { ...hotel };
     return {
       ...plain,
       subscriptionSummary: buildSubscriptionSummary(latestSub),
+      availablePlans,
     };
   }
 

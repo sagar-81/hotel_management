@@ -12,9 +12,11 @@ const {
 } = require('../../../core/validators/common.validator');
 const { customerController } = require('../controllers/customer.controller');
 const {
+  appendOrderItemsSchema,
   placeCustomerOrderSchema,
   rateOrderProductSchema,
   trackOrderQuerySchema,
+  updateOrderTipSchema,
 } = require('../validators/customer.validator');
 const { paymentController } = require('../../payments/controllers/payment.controller');
 const {
@@ -50,6 +52,20 @@ router.get(
   optionalAuthenticate,
   validateRequest({ params: uuidParamSchema, query: trackOrderQuerySchema }),
   (req, res, next) => customerController.trackOrder(req, res, next),
+);
+
+router.post(
+  '/orders/:id/items',
+  optionalAuthenticate,
+  validateRequest({ params: uuidParamSchema, body: appendOrderItemsSchema }),
+  (req, res, next) => customerController.appendOrderItems(req, res, next),
+);
+
+router.patch(
+  '/orders/:id/tip',
+  optionalAuthenticate,
+  validateRequest({ params: uuidParamSchema, body: updateOrderTipSchema }),
+  (req, res, next) => customerController.updateOrderTip(req, res, next),
 );
 
 router.post(

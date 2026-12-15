@@ -115,7 +115,11 @@ class HotelsService {
           country: input.country ?? null,
           postalCode: input.postalCode ?? null,
           logoUrl: input.logoUrl ?? null,
-          coverImageUrl: input.coverImageUrl ?? null,
+          coverImageUrl:
+            Array.isArray(input.images) && input.images.length > 0
+              ? input.images[0]
+              : input.coverImageUrl ?? null,
+          images: Array.isArray(input.images) ? input.images.slice(0, 5) : [],
           category: input.category ?? null,
           currency: input.currency,
           taxRate: input.taxRate,
@@ -165,7 +169,13 @@ class HotelsService {
       throw new NotFoundError('Hotel not found');
     }
 
-    const updated = await this.repo.update(hotel, input);
+    const patch = { ...input };
+    if (Array.isArray(input.images)) {
+      patch.images = input.images.slice(0, 5);
+      patch.coverImageUrl = patch.images[0] ?? null;
+    }
+
+    const updated = await this.repo.update(hotel, patch);
     return toHotelDto(updated);
   }
 

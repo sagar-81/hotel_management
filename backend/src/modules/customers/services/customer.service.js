@@ -8,7 +8,16 @@ const {
 } = require('../../../core/errors/AppError');
 const { normalizePhone } = require('../../../core/utils/phone');
 const { buildPaginationMeta } = require('../../../core/utils/response');
-const { Hotel, HotelFaq, Product, sequelize, User } = require('../../../database/models');
+const {
+  DiningTable,
+  Hotel,
+  HotelFaq,
+  Order,
+  OrderItem,
+  Product,
+  sequelize,
+  User,
+} = require('../../../database/models');
 const { getSocketIO } = require('../../../realtime/socket');
 const { notificationService } = require('../../notifications/services/notification.service');
 const { kotPrinterService } = require('../../orders/services/kot-printer.service');
@@ -60,8 +69,15 @@ function toPublicHotelSummary(hotel) {
     ownerMobile: hotel.ownerMobile ?? null,
     contactEmail: hotel.email ?? null,
     contactPhone: hotel.phone ?? hotel.ownerMobile ?? null,
+    address: hotel.address ?? null,
     logoUrl: hotel.logoUrl ?? null,
     coverImageUrl: hotel.coverImageUrl ?? null,
+    images:
+      Array.isArray(hotel.images) && hotel.images.length > 0
+        ? hotel.images
+        : hotel.coverImageUrl
+          ? [hotel.coverImageUrl]
+          : [],
     category: hotel.category ?? null,
     paymentMode: hotel.paymentMode ?? 'DIRECT_UPI',
     upiId: hotel.upiId ?? null,
@@ -256,7 +272,9 @@ class CustomerService {
         itemsToInsert.push({
           hotelId: hotel.id,
           productId: product.id,
-          productName: product.name,
+          productName: selectedVariant?.name
+            ? `${product.name} (${selectedVariant.name})`
+            : product.name,
           mealCourse: product.mealCourse || 'MAIN_COURSE',
           unitPrice: (unitCents / 100).toFixed(2),
           quantity: reqItem.quantity,
@@ -289,7 +307,8 @@ class CustomerService {
       const platformFeeCents = hotel.platformFeeEnabled
         ? Math.round(Number(hotel.platformFeeAmount || 0) * 100)
         : 0;
-      const totalCents = taxableCents + taxCents + platformFeeCents;
+      const tipCents = Math.max(0, Math.round(Number(input.tipAmount || 0) * 100));
+      const totalCents = taxableCents + taxCents + platformFeeCents + tipCents;
 
       const orderNumber = generateOrderNumber();
 
@@ -310,6 +329,7 @@ class CustomerService {
           discountAmount: (discountCents / 100).toFixed(2),
           taxAmount: (taxCents / 100).toFixed(2),
           platformFeeAmount: (platformFeeCents / 100).toFixed(2),
+          tipAmount: (tipCents / 100).toFixed(2),
           totalAmount: (totalCents / 100).toFixed(2),
           notes: input.notes ?? null,
         },
@@ -554,6 +574,301 @@ class CustomerService {
       items: rows,
       meta: buildPaginationMeta(query.page, query.limit, count),
     };
+  }
+
+  async _recalculateAndSaveOrder(order, hotel, { tipAmountOverride }, transaction) {
+    const items = await OrderItem.findAll({
+      where: { orderId: order.id },
+      transaction,
+    });
+    let subtotalCents = 0;
+    for (const item of items) {
+      subtotalCents += Math.round(Number(item.lineTotal || 0) * 100);
+    }
+
+    let discountCents = 0;
+    if (order.couponCode && String(order.couponCode).trim()) {
+      try {
+        const { couponService } = require('../../coupons/coupon.service');
+        const applied = await couponService.validateAndComputeDiscount(
+          hotel.id,
+          order.couponCode,
+          subtotalCents,
+          transaction,
+        );
+        discountCents = applied.discountCents;
+      } catch {
+        discountCents = Math.round(Number(order.discountAmount || 0) * 100);
+      }
+    }
+
+    const taxableCents = Math.max(0, subtotalCents - discountCents);
+    const gstEnabled = Boolean(hotel.gstEnabled);
+    const taxRatePercent = gstEnabled
+      ? Number(hotel.gstPercentage || 0)
+      : Number(hotel.taxRate || 0);
+    const taxCents = Math.round((taxableCents * taxRatePercent) / 100);
+    const platformFeeCents = hotel.platformFeeEnabled
+      ? Math.round(Number(hotel.platformFeeAmount || 0) * 100)
+      : 0;
+    const tipCents =
+      tipAmountOverride !== undefined
+        ? Math.max(0, Math.round(Number(tipAmountOverride || 0) * 100))
+        : Math.max(0, Math.round(Number(order.tipAmount || 0) * 100));
+    const totalCents = taxableCents + taxCents + platformFeeCents + tipCents;
+
+    await order.update(
+      {
+        subtotalAmount: (subtotalCents / 100).toFixed(2),
+        discountAmount: (discountCents / 100).toFixed(2),
+        taxAmount: (taxCents / 100).toFixed(2),
+        platformFeeAmount: (platformFeeCents / 100).toFixed(2),
+        tipAmount: (tipCents / 100).toFixed(2),
+        totalAmount: (totalCents / 100).toFixed(2),
+      },
+      { transaction },
+    );
+  }
+
+  async appendItemsToOrder(orderId, input, { hotelId = null, isVendor = false } = {}) {
+    const outcome = await sequelize.transaction(async (transaction) => {
+      const where = hotelId ? { id: orderId, hotelId } : { id: orderId };
+      const order = await Order.findOne({
+        where,
+        include: [
+          { model: Hotel, as: 'hotel' },
+          { model: DiningTable, as: 'table' },
+        ],
+        transaction,
+      });
+
+      if (!order || !order.hotel) {
+        throw new NotFoundError('Order not found');
+      }
+      if (
+        [OrderStatus.PAID, OrderStatus.CANCELLED, OrderStatus.REJECTED].includes(
+          order.status,
+        )
+      ) {
+        throw new BadRequestError(
+          `Cannot add items to an order with status ${order.status}`,
+        );
+      }
+
+      const hotel = order.hotel;
+      const productIds = [...new Set(input.items.map((i) => i.productId))];
+      const products = await this.repo.findProductsForOrder(
+        hotel.id,
+        productIds,
+        transaction,
+      );
+      const productMap = new Map(products.map((p) => [p.id, p]));
+
+      const existingItems = await OrderItem.findAll({
+        where: { orderId: order.id },
+        transaction,
+      });
+      const stockUpdates = [];
+      const addedItemsSummary = [];
+
+      for (const reqItem of input.items) {
+        const product = productMap.get(reqItem.productId);
+        if (!product) {
+          throw new BadRequestError(
+            `Product ${reqItem.productId} is unavailable or out of stock`,
+          );
+        }
+
+        if (
+          product.stockQuantity !== null &&
+          product.stockQuantity !== undefined
+        ) {
+          if (product.stockQuantity < reqItem.quantity) {
+            throw new BadRequestError(
+              `${product.name} has only ${product.stockQuantity} remaining today`,
+            );
+          }
+          const nextStock = product.stockQuantity - reqItem.quantity;
+          const nextOutOfStock = nextStock <= 0;
+          product.stockQuantity = nextStock;
+          product.isOutOfStock = nextOutOfStock;
+          await Product.update(
+            { stockQuantity: nextStock, isOutOfStock: nextOutOfStock },
+            { where: { id: product.id }, transaction },
+          );
+          stockUpdates.push({
+            productId: product.id,
+            hotelId: hotel.id,
+            stockQuantity: nextStock,
+            isOutOfStock: nextOutOfStock,
+            isAvailable: Boolean(product.isAvailable),
+          });
+        }
+
+        let unitCents = Math.round(Number(product.price) * 100);
+        let selectedVariant = null;
+
+        if (reqItem.variantName) {
+          const matchedVariant = (product.variants || []).find(
+            (v) => v.name === reqItem.variantName,
+          );
+          if (!matchedVariant) {
+            throw new BadRequestError(
+              `Variant "${reqItem.variantName}" is not valid for ${product.name}`,
+            );
+          }
+          unitCents += Math.round(Number(matchedVariant.priceDelta || 0) * 100);
+          selectedVariant = matchedVariant;
+        }
+
+        const matchedExisting = existingItems.find(
+          (ei) =>
+            ei.productId === product.id &&
+            (ei.selectedVariant?.name || null) ===
+              (selectedVariant?.name || null),
+        );
+
+        if (matchedExisting) {
+          const newQty = Number(matchedExisting.quantity) + reqItem.quantity;
+          const newLineTotal = ((unitCents * newQty) / 100).toFixed(2);
+          await matchedExisting.update(
+            {
+              quantity: newQty,
+              unitPrice: (unitCents / 100).toFixed(2),
+              lineTotal: newLineTotal,
+            },
+            { transaction },
+          );
+        } else {
+          const lineTotalCents = unitCents * reqItem.quantity;
+          await OrderItem.create(
+            {
+              orderId: order.id,
+              hotelId: hotel.id,
+              productId: product.id,
+              productName: selectedVariant?.name
+                ? `${product.name} (${selectedVariant.name})`
+                : product.name,
+              mealCourse: product.mealCourse || 'MAIN_COURSE',
+              unitPrice: (unitCents / 100).toFixed(2),
+              quantity: reqItem.quantity,
+              lineTotal: (lineTotalCents / 100).toFixed(2),
+              selectedVariant,
+              selectedAddons: [],
+            },
+            { transaction },
+          );
+        }
+
+        addedItemsSummary.push({
+          productName: selectedVariant?.name
+            ? `${product.name} (${selectedVariant.name})`
+            : product.name,
+          quantity: reqItem.quantity,
+        });
+      }
+
+      if (
+        !isVendor &&
+        (order.status === OrderStatus.READY || order.status === OrderStatus.SERVED)
+      ) {
+        await order.update({ status: OrderStatus.PENDING }, { transaction });
+      }
+
+      await this._recalculateAndSaveOrder(
+        order,
+        hotel,
+        { tipAmountOverride: input.tipAmount },
+        transaction,
+      );
+
+      await Hotel.update(
+        { lastActivityAt: new Date() },
+        { where: { id: hotel.id }, transaction },
+      );
+
+      const refreshed = await Order.findByPk(order.id, {
+        include: [
+          { model: OrderItem, as: 'items' },
+          { model: DiningTable, as: 'table' },
+        ],
+        transaction,
+      });
+
+      return { order: refreshed, hotel, stockUpdates, addedItemsSummary };
+    });
+
+    const io = getSocketIO();
+    if (io) {
+      const payload = {
+        orderId: outcome.order.id,
+        hotelId: outcome.hotel.id,
+        orderNumber: outcome.order.orderNumber,
+        status: outcome.order.status,
+        order: outcome.order,
+        addedItems: outcome.addedItemsSummary,
+      };
+      io.to(`hotel:${outcome.hotel.id}`).emit('order:updated', payload);
+      io.to(`order:${outcome.order.id}`).emit('order:updated', payload);
+      for (const su of outcome.stockUpdates) {
+        io.to(`hotel:${outcome.hotel.id}`).emit('product:stock_updated', su);
+        io.to(`hotel:${outcome.hotel.id}:public`).emit(
+          'product:stock_updated',
+          su,
+        );
+      }
+    }
+
+    return outcome.order;
+  }
+
+  async updateOrderTip(orderId, tipAmount) {
+    const updated = await sequelize.transaction(async (transaction) => {
+      const order = await Order.findByPk(orderId, {
+        include: [{ model: Hotel, as: 'hotel' }],
+        transaction,
+      });
+      if (!order || !order.hotel) {
+        throw new NotFoundError('Order not found');
+      }
+      if (
+        [OrderStatus.PAID, OrderStatus.CANCELLED, OrderStatus.REJECTED].includes(
+          order.status,
+        )
+      ) {
+        throw new BadRequestError('Cannot update tip on a closed order');
+      }
+
+      await this._recalculateAndSaveOrder(
+        order,
+        order.hotel,
+        { tipAmountOverride: tipAmount },
+        transaction,
+      );
+
+      return Order.findByPk(order.id, {
+        include: [
+          { model: OrderItem, as: 'items' },
+          { model: DiningTable, as: 'table' },
+        ],
+        transaction,
+      });
+    });
+
+    const io = getSocketIO();
+    if (io) {
+      const payload = {
+        orderId: updated.id,
+        hotelId: updated.hotelId,
+        orderNumber: updated.orderNumber,
+        status: updated.status,
+        order: updated,
+      };
+      io.to(`hotel:${updated.hotelId}`).emit('order:updated', payload);
+      io.to(`order:${updated.id}`).emit('order:updated', payload);
+    }
+
+    return updated;
   }
 }
 
