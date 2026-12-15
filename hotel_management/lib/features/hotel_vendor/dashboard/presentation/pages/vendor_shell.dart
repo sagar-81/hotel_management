@@ -1,14 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
 import 'package:hotel_management/core/responsive/responsive_scaffold.dart';
+import 'package:hotel_management/core/services/realtime_socket_service.dart';
+import 'package:hotel_management/core/services/voice_alert_service.dart';
+import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 import 'package:hotel_management/features/hotel_vendor/dashboard/presentation/bloc/vendor_dashboard_cubit.dart';
-import 'package:hotel_management/features/hotel_vendor/notifications/presentation/bloc/vendor_notifications_cubit.dart';
-import 'package:hotel_management/features/hotel_vendor/notifications/presentation/pages/vendor_notifications_page.dart';
 import 'package:hotel_management/features/hotel_vendor/dashboard/presentation/pages/vendor_dashboard_page.dart';
 import 'package:hotel_management/features/hotel_vendor/menu_products/presentation/pages/vendor_menu_products_page.dart';
+import 'package:hotel_management/features/hotel_vendor/notifications/presentation/bloc/vendor_notifications_cubit.dart';
+import 'package:hotel_management/features/hotel_vendor/notifications/presentation/pages/vendor_notifications_page.dart';
 import 'package:hotel_management/features/hotel_vendor/orders/presentation/pages/vendor_orders_page.dart';
 import 'package:hotel_management/features/hotel_vendor/payments/presentation/pages/vendor_payments_page.dart';
 import 'package:hotel_management/features/hotel_vendor/reports/presentation/pages/vendor_reports_page.dart';
@@ -16,9 +21,11 @@ import 'package:hotel_management/features/hotel_vendor/settings/presentation/pag
 import 'package:hotel_management/features/hotel_vendor/support/presentation/pages/vendor_support_page.dart';
 import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pages/vendor_table_analytics_page.dart';
 import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pages/vendor_tables_qr_page.dart';
+import 'package:hotel_management/features/hotel_vendor/waiters/presentation/pages/vendor_waiters_page.dart';
 
-/// Adaptive navigation shell for the Hotel Vendor portal.
-class VendorShell extends StatelessWidget {
+/// Adaptive navigation shell for the Hotel Vendor portal with global live
+/// Socket.IO order sound/voice ring and live pending order badge on the drawer.
+class VendorShell extends StatefulWidget {
   const VendorShell({
     required this.location,
     required this.user,
@@ -32,7 +39,7 @@ class VendorShell extends StatelessWidget {
   final ValueChanged<String> onNavigate;
   final VoidCallback onLogout;
 
-  static const List<ResponsiveNavDestination> _destinations = [
+  static const List<ResponsiveNavDestination> _baseDestinations = [
     ResponsiveNavDestination(
       route: AppRoutes.vendorDashboard,
       label: 'Dashboard',
@@ -103,50 +110,195 @@ class VendorShell extends StatelessWidget {
       selectedIcon: Icons.table_restaurant,
       svgAsset: 'assets/icons/nav_tables.svg',
     ),
+    ResponsiveNavDestination(
+      route: AppRoutes.vendorWaiters,
+      label: 'Waiters',
+      icon: Icons.badge_outlined,
+      selectedIcon: Icons.badge,
+    ),
   ];
 
+  @override
+  State<VendorShell> createState() => _VendorShellState();
+}
+
+class _VendorShellState extends State<VendorShell> {
+  int _pendingOrdersCount = 0;
+  bool _soundArmed = true;
+  StreamSubscription<Map<String, dynamic>>? _pendingSub;
+  StreamSubscription<Map<String, dynamic>>? _orderCreatedSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _initRealtimeSocket();
+  }
+
+  void _initRealtimeSocket() {
+    RealtimeSocketService.connect(hotelId: widget.user.hotelId);
+
+    _pendingSub = RealtimeSocketService.pendingOrderCountUpdates.listen((data) {
+      final eventHotelId = data['hotelId']?.toString();
+      if (widget.user.hotelId != null &&
+          eventHotelId != null &&
+          eventHotelId != widget.user.hotelId) {
+        return;
+      }
+      final count = (data['pendingCount'] as num?)?.toInt();
+      if (count != null && mounted) {
+        setState(() => _pendingOrdersCount = count);
+      }
+    });
+
+    _orderCreatedSub = RealtimeSocketService.orderCreated.listen((event) async {
+      final eventHotelId = event['hotelId']?.toString();
+      if (widget.user.hotelId != null &&
+          eventHotelId != null &&
+          eventHotelId != widget.user.hotelId) {
+        return;
+      }
+      final orderId = event['orderId']?.toString() ?? '';
+      final orderNumber = event['orderNumber']?.toString() ?? 'New';
+      final tableNumber = event['tableNumber']?.toString();
+      final tableText = (tableNumber != null && tableNumber.isNotEmpty)
+          ? 'Table $tableNumber'
+          : 'Counter';
+      final speech =
+          event['voiceAnnouncement']?.toString() ??
+          'New order $orderNumber for $tableText';
+
+      if (_soundArmed) {
+        await VoiceAlertService.playRingAndAnnounce(
+          orderId: orderId,
+          message: speech,
+        );
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          backgroundColor: AppColors.primaryDark,
+          content: Row(
+            children: [
+              const Icon(Icons.notifications_active, color: Colors.white),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'New Order #$orderNumber ($tableText)',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          action: SnackBarAction(
+            label: 'VIEW',
+            textColor: Colors.amberAccent,
+            onPressed: () => widget.onNavigate(AppRoutes.vendorOrders),
+          ),
+        ),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _pendingSub?.cancel();
+    _orderCreatedSub?.cancel();
+    super.dispose();
+  }
+
   String get _title {
-    final match = _destinations.where((d) => d.route == location).firstOrNull;
+    final match = VendorShell._baseDestinations
+        .where((d) => d.route == widget.location)
+        .firstOrNull;
     return match?.label ?? 'Dashboard';
+  }
+
+  List<ResponsiveNavDestination> get _destinationsWithBadges {
+    return VendorShell._baseDestinations.map((d) {
+      if (d.route == AppRoutes.vendorOrders) {
+        return ResponsiveNavDestination(
+          route: d.route,
+          label: d.label,
+          icon: d.icon,
+          selectedIcon: d.selectedIcon,
+          svgAsset: d.svgAsset,
+          badgeCount: _pendingOrdersCount,
+        );
+      }
+      return d;
+    }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final body = switch (location) {
+    final body = switch (widget.location) {
       AppRoutes.vendorMenuProducts => const VendorMenuProductsPage(),
       AppRoutes.vendorTablesQr => const VendorTablesQrPage(),
       AppRoutes.vendorOrders => const VendorOrdersPage(),
       AppRoutes.vendorPayments => const VendorPaymentsPage(),
       AppRoutes.vendorReports => const VendorReportsPage(),
       AppRoutes.vendorSettings => VendorSettingsPage(
-        user: user,
-        onLogout: onLogout,
+        user: widget.user,
+        onLogout: widget.onLogout,
       ),
       AppRoutes.vendorSupport => const VendorSupportPage(),
       AppRoutes.vendorNotifications => const VendorNotificationsPage(),
       AppRoutes.vendorTableAnalytics => const VendorTableAnalyticsPage(),
-      _ => VendorDashboardPage(user: user, onNavigate: onNavigate),
+      AppRoutes.vendorWaiters => const VendorWaitersPage(),
+      _ => VendorDashboardPage(
+        user: widget.user,
+        onNavigate: widget.onNavigate,
+      ),
     };
 
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider<VendorDashboardCubit>(
-          create: (_) => sl<VendorDashboardCubit>()..loadDashboard(),
+    return Listener(
+      onPointerDown: (_) => VoiceAlertService.unlockAudio(),
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<VendorDashboardCubit>(
+            create: (_) => sl<VendorDashboardCubit>()..loadDashboard(),
+          ),
+          BlocProvider<VendorNotificationsCubit>(
+            create: (_) => sl<VendorNotificationsCubit>(),
+          ),
+        ],
+        child: ResponsiveScaffold(
+          title: _title,
+          portalLabel: 'Hotel Vendor',
+          userName: widget.user.hotelName ?? widget.user.fullName,
+          userSubtitle: widget.user.email,
+          destinations: _destinationsWithBadges,
+          selectedRoute: widget.location,
+          onSelectRoute: widget.onNavigate,
+          onLogout: widget.onLogout,
+          extraActions: [
+            IconButton(
+              tooltip: 'Test Order Bell Ring',
+              onPressed: () async {
+                setState(() => _soundArmed = true);
+                VoiceAlertService.voiceEnabled = true;
+                await VoiceAlertService.playTestBell();
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    duration: Duration(seconds: 2),
+                    content: Text('Order Bell Ring active & tested!'),
+                  ),
+                );
+              },
+              icon: const Icon(
+                Icons.notifications_active_rounded,
+                color: AppColors.primary,
+              ),
+            ),
+          ],
+          body: body,
         ),
-        BlocProvider<VendorNotificationsCubit>(
-          create: (_) => sl<VendorNotificationsCubit>(),
-        ),
-      ],
-      child: ResponsiveScaffold(
-        title: _title,
-        portalLabel: 'Hotel Vendor',
-        userName: user.hotelName ?? user.fullName,
-        userSubtitle: user.email,
-        destinations: _destinations,
-        selectedRoute: location,
-        onSelectRoute: onNavigate,
-        onLogout: onLogout,
-        body: body,
       ),
     );
   }

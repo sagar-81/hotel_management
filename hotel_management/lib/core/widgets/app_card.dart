@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 
-/// Reusable surface card with consistent border, radius, and optional tap.
+/// Reusable elevated surface card with gradient support, crisp border, and optional tap.
 class AppCard extends StatelessWidget {
   const AppCard({
     required this.child,
@@ -11,6 +10,7 @@ class AppCard extends StatelessWidget {
     this.onTap,
     this.backgroundColor,
     this.borderColor,
+    this.gradient,
   });
 
   final Widget child;
@@ -18,22 +18,33 @@ class AppCard extends StatelessWidget {
   final VoidCallback? onTap;
   final Color? backgroundColor;
   final Color? borderColor;
+  final Gradient? gradient;
 
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(AppSpacing.radiusMd);
+    final effectiveGradient =
+        gradient ??
+        (backgroundColor == null
+            ? const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFFFFFFF), Color(0xFFF1F6FF)],
+              )
+            : null);
 
     return Container(
       decoration: BoxDecoration(
-        color: backgroundColor ?? AppColors.surface,
+        color: effectiveGradient == null ? backgroundColor : null,
+        gradient: effectiveGradient,
         borderRadius: radius,
         border: Border.all(
-          color: borderColor ?? AppColors.border,
-          width: 0.8,
+          color: borderColor ?? const Color(0xFFD6E3FF),
+          width: 0.9,
         ),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x121E3A8A),
+            color: Color(0x141E3A8A),
             blurRadius: 22,
             offset: Offset(0, 8),
           ),

@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/responsive/responsive_breakpoints.dart';
-import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/animated_logout_button.dart';
 import 'package:hotel_management/core/widgets/app_brand_icon.dart';
-import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/language_switcher.dart';
 
@@ -16,6 +14,7 @@ class ResponsiveNavDestination {
     required this.icon,
     this.selectedIcon,
     this.svgAsset,
+    this.badgeCount = 0,
   });
 
   final String route;
@@ -23,6 +22,7 @@ class ResponsiveNavDestination {
   final IconData icon;
   final IconData? selectedIcon;
   final String? svgAsset;
+  final int badgeCount;
 }
 
 /// Adaptive navigation scaffold:
@@ -40,6 +40,7 @@ class ResponsiveScaffold extends StatelessWidget {
     required this.onSelectRoute,
     required this.onLogout,
     required this.body,
+    this.extraActions,
     super.key,
   });
 
@@ -52,6 +53,7 @@ class ResponsiveScaffold extends StatelessWidget {
   final ValueChanged<String> onSelectRoute;
   final VoidCallback onLogout;
   final Widget body;
+  final List<Widget>? extraActions;
 
   int get _selectedIndex {
     final idx = destinations.indexWhere((d) => d.route == selectedRoute);
@@ -78,6 +80,7 @@ class ResponsiveScaffold extends StatelessWidget {
         selectedRoute: selectedRoute,
         onSelectRoute: onSelectRoute,
         onLogout: confirmLogout,
+        extraActions: extraActions,
         body: body,
       ),
       ScreenSize.tablet => _TabletScaffold(
@@ -86,6 +89,7 @@ class ResponsiveScaffold extends StatelessWidget {
         selectedIndex: _selectedIndex,
         onSelectRoute: onSelectRoute,
         onLogout: confirmLogout,
+        extraActions: extraActions,
         body: body,
       ),
       ScreenSize.mobile => _MobileScaffold(
@@ -98,6 +102,7 @@ class ResponsiveScaffold extends StatelessWidget {
         selectedRoute: selectedRoute,
         onSelectRoute: onSelectRoute,
         onLogout: confirmLogout,
+        extraActions: extraActions,
         body: body,
       ),
     };
@@ -125,6 +130,7 @@ class _DesktopScaffold extends StatelessWidget {
     required this.onSelectRoute,
     required this.onLogout,
     required this.body,
+    this.extraActions,
   });
 
   final String title;
@@ -136,169 +142,31 @@ class _DesktopScaffold extends StatelessWidget {
   final ValueChanged<String> onSelectRoute;
   final VoidCallback onLogout;
   final Widget body;
+  final List<Widget>? extraActions;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
     return Scaffold(
       body: Row(
         children: [
-          Container(
-            width: 264,
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              border: Border(right: BorderSide(color: AppColors.border)),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x0D1E3A8A),
-                  blurRadius: 20,
-                  offset: Offset(4, 0),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const AppBrandIcon(size: 36),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                AppConstants.appName,
-                                style: textTheme.titleLarge?.copyWith(
-                                  color: AppColors.primary,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        AppStatusBadge(
-                          label: portalLabel,
-                          tone: AppStatusTone.info,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: ListView.builder(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: AppSpacing.sm,
-                      ),
-                      itemCount: destinations.length,
-                      itemBuilder: (context, index) {
-                        final item = destinations[index];
-                        final selected = item.route == selectedRoute;
-                        return Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: AppSpacing.xs,
-                          ),
-                          child: Container(
-                            decoration: selected
-                                ? BoxDecoration(
-                                    gradient: AppColors.primaryGradient,
-                                    borderRadius: BorderRadius.circular(
-                                      AppSpacing.radiusMd,
-                                    ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x2E2447FF),
-                                        blurRadius: 12,
-                                        offset: Offset(0, 4),
-                                      ),
-                                    ],
-                                  )
-                                : null,
-                            child: ListTile(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppSpacing.radiusMd,
-                                ),
-                              ),
-                              selected: selected,
-                              selectedTileColor: Colors.transparent,
-                              selectedColor: Colors.white,
-                              leading: item.svgAsset != null
-                                  ? AppSvgIcon(
-                                      assetPath: item.svgAsset!,
-                                      size: 28,
-                                      selected: selected,
-                                    )
-                                  : Icon(
-                                      selected
-                                          ? (item.selectedIcon ?? item.icon)
-                                          : item.icon,
-                                    ),
-                              title: Text(
-                                item.label,
-                                style: TextStyle(
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  color: selected
-                                      ? Colors.white
-                                      : AppColors.textPrimary,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onTap: () => onSelectRoute(item.route),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                userName,
-                                style: textTheme.titleSmall,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                userSubtitle,
-                                style: textTheme.bodySmall,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        AnimatedLogoutButton(
-                          tooltip: 'Logout & Exit',
-                          onTap: onLogout,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          _GradientDrawerContainer(
+            width: 268,
+            portalLabel: portalLabel,
+            userName: userName,
+            userSubtitle: userSubtitle,
+            destinations: destinations,
+            selectedRoute: selectedRoute,
+            onSelectRoute: onSelectRoute,
+            onLogout: onLogout,
           ),
           Expanded(
             child: Column(
               children: [
                 AppBar(
                   title: Text(title),
-                  actions: const [
-                    Padding(
+                  actions: [
+                    if (extraActions != null) ...extraActions!,
+                    const Padding(
                       padding: EdgeInsets.only(right: AppSpacing.md),
                       child: Center(child: LanguageSwitcher()),
                     ),
@@ -315,6 +183,264 @@ class _DesktopScaffold extends StatelessWidget {
   }
 }
 
+class _GradientDrawerContainer extends StatelessWidget {
+  const _GradientDrawerContainer({
+    required this.portalLabel,
+    required this.userName,
+    required this.userSubtitle,
+    required this.destinations,
+    required this.selectedRoute,
+    required this.onSelectRoute,
+    required this.onLogout,
+    this.width,
+    this.compactLogout = true,
+    this.closeDrawerOnTap = false,
+  });
+
+  final double? width;
+  final String portalLabel;
+  final String userName;
+  final String userSubtitle;
+  final List<ResponsiveNavDestination> destinations;
+  final String selectedRoute;
+  final ValueChanged<String> onSelectRoute;
+  final VoidCallback onLogout;
+  final bool compactLogout;
+  final bool closeDrawerOnTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      width: width,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF1D4ED8)],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x331E3A8A),
+            blurRadius: 24,
+            offset: Offset(4, 0),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const AppBrandIcon(size: 34),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          AppConstants.appName,
+                          style: textTheme.titleLarge?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Text(
+                      portalLabel,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: Colors.white.withValues(alpha: 0.15)),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.sm,
+                ),
+                itemCount: destinations.length,
+                itemBuilder: (context, index) {
+                  final item = destinations[index];
+                  final selected = item.route == selectedRoute;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                    child: Container(
+                      decoration: selected
+                          ? BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.24),
+                                  Colors.white.withValues(alpha: 0.12),
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.radiusMd,
+                              ),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.35),
+                              ),
+                            )
+                          : null,
+                      child: ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppSpacing.radiusMd,
+                          ),
+                        ),
+                        selected: selected,
+                        selectedTileColor: Colors.transparent,
+                        leading: item.svgAsset != null
+                            ? AppSvgIcon(
+                                assetPath: item.svgAsset!,
+                                size: 28,
+                                selected: selected,
+                              )
+                            : Icon(
+                                selected
+                                    ? (item.selectedIcon ?? item.icon)
+                                    : item.icon,
+                                color: Colors.white,
+                              ),
+                        title: Text(
+                          item.label,
+                          style: TextStyle(
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: selected
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.85),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: item.badgeCount > 0
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFFEF4444),
+                                      Color(0xFFF97316),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(20),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFFEF4444)
+                                          .withValues(alpha: 0.45),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Text(
+                                  item.badgeCount > 99
+                                      ? '99+'
+                                      : '${item.badgeCount}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              )
+                            : null,
+                        onTap: () {
+                          if (closeDrawerOnTap) {
+                            Navigator.of(context).pop();
+                          }
+                          onSelectRoute(item.route);
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Divider(height: 1, color: Colors.white.withValues(alpha: 0.15)),
+            Container(
+              color: Colors.black.withValues(alpha: 0.14),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          userName,
+                          style: textTheme.titleSmall?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          userSubtitle,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: Colors.white.withValues(alpha: 0.78),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  AnimatedLogoutButton(
+                    compact: compactLogout,
+                    tooltip: 'Logout & Exit',
+                    onTap: () {
+                      if (closeDrawerOnTap) {
+                        Navigator.of(context).pop();
+                      }
+                      onLogout();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _TabletScaffold extends StatelessWidget {
   const _TabletScaffold({
     required this.title,
@@ -323,6 +449,7 @@ class _TabletScaffold extends StatelessWidget {
     required this.onSelectRoute,
     required this.onLogout,
     required this.body,
+    this.extraActions,
   });
 
   final String title;
@@ -331,6 +458,7 @@ class _TabletScaffold extends StatelessWidget {
   final ValueChanged<String> onSelectRoute;
   final VoidCallback onLogout;
   final Widget body;
+  final List<Widget>? extraActions;
 
   @override
   Widget build(BuildContext context) {
@@ -343,6 +471,7 @@ class _TabletScaffold extends StatelessWidget {
         ),
         title: Text(title),
         actions: [
+          if (extraActions != null) ...extraActions!,
           const Padding(
             padding: EdgeInsets.only(right: AppSpacing.xs),
             child: Center(child: LanguageSwitcher()),
@@ -374,20 +503,28 @@ class _TabletScaffold extends StatelessWidget {
                       destinations: destinations
                           .map(
                             (d) => NavigationRailDestination(
-                              icon: d.svgAsset != null
-                                  ? AppSvgIcon(
-                                      assetPath: d.svgAsset!,
-                                      size: 26,
-                                      selected: false,
-                                    )
-                                  : Icon(d.icon),
-                              selectedIcon: d.svgAsset != null
-                                  ? AppSvgIcon(
-                                      assetPath: d.svgAsset!,
-                                      size: 28,
-                                      selected: true,
-                                    )
-                                  : Icon(d.selectedIcon ?? d.icon),
+                              icon: Badge.count(
+                                count: d.badgeCount,
+                                isLabelVisible: d.badgeCount > 0,
+                                child: d.svgAsset != null
+                                    ? AppSvgIcon(
+                                        assetPath: d.svgAsset!,
+                                        size: 26,
+                                        selected: false,
+                                      )
+                                    : Icon(d.icon),
+                              ),
+                              selectedIcon: Badge.count(
+                                count: d.badgeCount,
+                                isLabelVisible: d.badgeCount > 0,
+                                child: d.svgAsset != null
+                                    ? AppSvgIcon(
+                                        assetPath: d.svgAsset!,
+                                        size: 28,
+                                        selected: true,
+                                      )
+                                    : Icon(d.selectedIcon ?? d.icon),
+                              ),
                               label: Text(d.label),
                             ),
                           )
@@ -418,6 +555,7 @@ class _MobileScaffold extends StatelessWidget {
     required this.onSelectRoute,
     required this.onLogout,
     required this.body,
+    this.extraActions,
   });
 
   final String title;
@@ -430,6 +568,7 @@ class _MobileScaffold extends StatelessWidget {
   final ValueChanged<String> onSelectRoute;
   final VoidCallback onLogout;
   final Widget body;
+  final List<Widget>? extraActions;
 
   @override
   Widget build(BuildContext context) {
@@ -447,6 +586,7 @@ class _MobileScaffold extends StatelessWidget {
           ],
         ),
         actions: [
+          if (extraActions != null) ...extraActions!,
           const Padding(
             padding: EdgeInsets.only(right: AppSpacing.xs),
             child: Center(child: LanguageSwitcher()),
@@ -464,54 +604,16 @@ class _MobileScaffold extends StatelessWidget {
       ),
       drawer: hasDrawer
           ? Drawer(
-              child: SafeArea(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const AppBrandIcon(size: 36),
-                      title: Text(
-                        userName,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      subtitle: Text('$portalLabel • $userSubtitle'),
-                    ),
-                    const Divider(),
-                    Expanded(
-                      child: ListView(
-                        children: [
-                          for (final item in destinations)
-                            ListTile(
-                              leading: item.svgAsset != null
-                                  ? AppSvgIcon(
-                                      assetPath: item.svgAsset!,
-                                      size: 26,
-                                      selected: item.route == selectedRoute,
-                                    )
-                                  : Icon(item.icon),
-                              title: Text(item.label),
-                              selected: item.route == selectedRoute,
-                              onTap: () {
-                                Navigator.of(context).pop();
-                                onSelectRoute(item.route);
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                    const Divider(),
-                    Padding(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      child: AnimatedLogoutButton(
-                        compact: false,
-                        tooltip: 'Logout & Exit',
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          onLogout();
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+              child: _GradientDrawerContainer(
+                portalLabel: portalLabel,
+                userName: userName,
+                userSubtitle: userSubtitle,
+                destinations: destinations,
+                selectedRoute: selectedRoute,
+                onSelectRoute: onSelectRoute,
+                onLogout: onLogout,
+                compactLogout: true,
+                closeDrawerOnTap: true,
               ),
             )
           : null,
@@ -523,20 +625,28 @@ class _MobileScaffold extends StatelessWidget {
         destinations: bottomItems
             .map(
               (item) => NavigationDestination(
-                icon: item.svgAsset != null
-                    ? AppSvgIcon(
-                        assetPath: item.svgAsset!,
-                        size: 24,
-                        selected: false,
-                      )
-                    : Icon(item.icon),
-                selectedIcon: item.svgAsset != null
-                    ? AppSvgIcon(
-                        assetPath: item.svgAsset!,
-                        size: 26,
-                        selected: true,
-                      )
-                    : Icon(item.selectedIcon ?? item.icon),
+                icon: Badge.count(
+                  count: item.badgeCount,
+                  isLabelVisible: item.badgeCount > 0,
+                  child: item.svgAsset != null
+                      ? AppSvgIcon(
+                          assetPath: item.svgAsset!,
+                          size: 24,
+                          selected: false,
+                        )
+                      : Icon(item.icon),
+                ),
+                selectedIcon: Badge.count(
+                  count: item.badgeCount,
+                  isLabelVisible: item.badgeCount > 0,
+                  child: item.svgAsset != null
+                      ? AppSvgIcon(
+                          assetPath: item.svgAsset!,
+                          size: 26,
+                          selected: true,
+                        )
+                      : Icon(item.selectedIcon ?? item.icon),
+                ),
                 label: item.label,
               ),
             )

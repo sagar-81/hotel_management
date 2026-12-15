@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
-import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_dialog.dart';
-import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 
 /// Customer profile screen displaying session details and logout action.
@@ -34,17 +32,28 @@ class CustomerProfilePage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AppCard(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFF0F172A),
+                    Color(0xFF1E3A8A),
+                    Color(0xFF1D4ED8),
+                  ],
+                ),
+                borderColor: Colors.transparent,
                 child: Row(
                   children: [
                     CircleAvatar(
-                      radius: 28,
-                      backgroundColor: AppColors.primaryContainer,
+                      radius: 30,
+                      backgroundColor: Colors.white.withValues(alpha: 0.2),
                       child: Text(
                         user.fullName.isNotEmpty
                             ? user.fullName[0].toUpperCase()
                             : 'C',
                         style: textTheme.headlineSmall?.copyWith(
-                          color: AppColors.primary,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
@@ -53,15 +62,42 @@ class CustomerProfilePage extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(user.fullName, style: textTheme.titleLarge),
+                          Text(
+                            user.fullName,
+                            style: textTheme.titleLarge?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                           const SizedBox(height: AppSpacing.xxs),
-                          Text(user.email, style: textTheme.bodySmall),
+                          Text(
+                            user.email,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.84),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    AppStatusBadge(
-                      label: user.role.label,
-                      tone: AppStatusTone.info,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Text(
+                        user.role.label,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ],
                 ),

@@ -6,6 +6,7 @@ import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/utils/media_url.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
@@ -70,12 +71,10 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
       ]);
       if (!mounted) return;
       setState(() {
-        _categories =
-            (results[0].data?['data'] as List<dynamic>? ?? [])
-                .cast<Map<String, dynamic>>();
-        _products =
-            (results[1].data?['data'] as List<dynamic>? ?? [])
-                .cast<Map<String, dynamic>>();
+        _categories = (results[0].data?['data'] as List<dynamic>? ?? [])
+            .cast<Map<String, dynamic>>();
+        _products = (results[1].data?['data'] as List<dynamic>? ?? [])
+            .cast<Map<String, dynamic>>();
         _isLoading = false;
       });
     } catch (e) {
@@ -171,18 +170,16 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
 
   Future<void> _openProductEditor({Map<String, dynamic>? product}) async {
     if (_categories.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Create a category first.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Create a category first.')));
       return;
     }
 
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => VendorProductEditorPage(
-          categories: _categories,
-          product: product,
-        ),
+        builder: (_) =>
+            VendorProductEditorPage(categories: _categories, product: product),
       ),
     );
     if (saved == true) {
@@ -219,15 +216,15 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
       );
       await _loadData();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Deleted "$name".')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Deleted "$name".')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(formatErrorMessage(e))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(formatErrorMessage(e))));
       }
     }
   }
@@ -273,13 +270,13 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                     ),
                                     actions: [
                                       TextButton(
-                                        onPressed: () =>
-                                            Navigator.of(c2).pop(),
+                                        onPressed: () => Navigator.of(c2).pop(),
                                         child: const Text('Cancel'),
                                       ),
                                       FilledButton(
-                                        onPressed: () => Navigator.of(c2)
-                                            .pop(ctrl.text.trim()),
+                                        onPressed: () => Navigator.of(
+                                          c2,
+                                        ).pop(ctrl.text.trim()),
                                         child: const Text('Save'),
                                       ),
                                     ],
@@ -383,8 +380,8 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
     final visible = _courseFilter == 'ALL'
         ? _products
         : _products
-            .where((p) => p['categoryId']?.toString() == _courseFilter)
-            .toList();
+              .where((p) => p['categoryId']?.toString() == _courseFilter)
+              .toList();
 
     return Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -425,9 +422,8 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                     '${cat['name'] ?? 'Category'} (${_products.where((p) => p['categoryId']?.toString() == cat['id'].toString()).length})',
                   ),
                   selected: _courseFilter == cat['id'].toString(),
-                  onSelected: (_) => setState(
-                    () => _courseFilter = cat['id'].toString(),
-                  ),
+                  onSelected: (_) =>
+                      setState(() => _courseFilter = cat['id'].toString()),
                 ),
             ],
           ),
@@ -456,7 +452,7 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                       builder: (context, constraints) {
                         final w = constraints.maxWidth;
                         final cols = w >= 1260
-                            ? 4
+                            ? 6
                             : w >= 900
                             ? 3
                             : w >= 540
@@ -466,11 +462,11 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                           itemCount: visible.length,
                           gridDelegate:
                               SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: cols,
-                            crossAxisSpacing: AppSpacing.md,
-                            mainAxisSpacing: AppSpacing.md,
-                            mainAxisExtent: 312,
-                          ),
+                                crossAxisCount: cols,
+                                crossAxisSpacing: AppSpacing.md,
+                                mainAxisSpacing: AppSpacing.md,
+                                mainAxisExtent: 312,
+                              ),
                           itemBuilder: (context, index) {
                             final p = visible[index];
                             final isStarter = p['mealCourse'] == 'STARTER';
@@ -481,11 +477,25 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                 .map((e) => e.toString())
                                 .where((e) => e.isNotEmpty)
                                 .toList();
-                            final thumbUrl = images.isNotEmpty
+                            final rawThumb = images.isNotEmpty
                                 ? images.first
                                 : p['imageUrl']?.toString();
+                            final thumbUrl = resolveMediaUrl(rawThumb);
+                            final cardAccent = isVeg
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFF97316);
                             return AppCard(
                               padding: EdgeInsets.zero,
+                              borderColor: cardAccent.withValues(alpha: 0.28),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  Colors.white,
+                                  cardAccent.withValues(alpha: 0.05),
+                                  cardAccent.withValues(alpha: 0.11),
+                                ],
+                              ),
                               onTap: () => _openProductEditor(product: p),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -495,25 +505,24 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                     child: Stack(
                                       fit: StackFit.expand,
                                       children: [
-                                        if (thumbUrl != null &&
-                                            thumbUrl.isNotEmpty)
+                                        if (thumbUrl.isNotEmpty)
                                           ClipRRect(
                                             borderRadius:
                                                 const BorderRadius.vertical(
-                                              top: Radius.circular(14),
-                                            ),
+                                                  top: Radius.circular(14),
+                                                ),
                                             child: Image.network(
                                               thumbUrl,
                                               fit: BoxFit.cover,
                                               errorBuilder: (_, _, _) =>
                                                   Container(
-                                                color: Colors.grey.shade100,
-                                                child: const Icon(
-                                                  Icons.restaurant_menu,
-                                                  size: 36,
-                                                  color: Colors.grey,
-                                                ),
-                                              ),
+                                                    color: Colors.grey.shade100,
+                                                    child: const Icon(
+                                                      Icons.restaurant_menu,
+                                                      size: 36,
+                                                      color: Colors.grey,
+                                                    ),
+                                                  ),
                                             ),
                                           )
                                         else
@@ -524,8 +533,8 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                                   : Colors.red.shade50,
                                               borderRadius:
                                                   const BorderRadius.vertical(
-                                                top: Radius.circular(14),
-                                              ),
+                                                    top: Radius.circular(14),
+                                                  ),
                                             ),
                                             child: Icon(
                                               isStarter
@@ -543,7 +552,7 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                           child: AppStatusBadge(
                                             label:
                                                 p['dietaryType']?.toString() ??
-                                                    'VEG',
+                                                'VEG',
                                             tone: isVeg
                                                 ? AppStatusTone.success
                                                 : AppStatusTone.error,
@@ -556,9 +565,9 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                             child: Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 7,
-                                                vertical: 2,
-                                              ),
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
                                               decoration: BoxDecoration(
                                                 color: Colors.black87,
                                                 borderRadius:
@@ -610,9 +619,9 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                                     .textTheme
                                                     .titleSmall
                                                     ?.copyWith(
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .primary,
+                                                      color: Theme.of(
+                                                        context,
+                                                      ).colorScheme.primary,
                                                       fontWeight:
                                                           FontWeight.w800,
                                                     ),
@@ -625,9 +634,9 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                                 'Stock: ${p['stockQuantity'] ?? 'Unlimited'}',
                                             maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall,
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.bodySmall,
                                           ),
                                           const Spacer(),
                                           Row(
@@ -640,16 +649,16 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                                 tooltip: 'Edit Dish',
                                                 onPressed: () =>
                                                     _openProductEditor(
-                                                  product: p,
-                                                ),
+                                                      product: p,
+                                                    ),
                                               ),
                                               IconButton(
                                                 icon: Icon(
                                                   Icons.delete_outline,
                                                   size: 20,
-                                                  color: Theme.of(context)
-                                                      .colorScheme
-                                                      .error,
+                                                  color: Theme.of(
+                                                    context,
+                                                  ).colorScheme.error,
                                                 ),
                                                 tooltip: 'Delete Dish',
                                                 onPressed: () =>
@@ -666,10 +675,12 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                               ),
                                               const Spacer(),
                                               Switch(
-                                                value: p['isAvailable'] != false,
+                                                value:
+                                                    p['isAvailable'] != false,
                                                 onChanged: (val) async {
                                                   await _api.patch<
-                                                      Map<String, dynamic>>(
+                                                    Map<String, dynamic>
+                                                  >(
                                                     '${ApiEndpoints.vendorMenuProducts}/${p['id']}/availability',
                                                     data: {'isAvailable': val},
                                                   );

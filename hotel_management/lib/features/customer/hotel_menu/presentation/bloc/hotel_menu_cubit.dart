@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:dio/dio.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
@@ -23,8 +25,11 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
   }
 
   static const _historyKey = 'hotelflow_recent_hotel_history';
+  static const int _pageSize = 12;
   final ApiClient _api;
   QrDeepLinkData? _currentQr;
+  Timer? _searchDebounce;
+  CancelToken? _searchCancelToken;
 
   StreamSubscription<Map<String, dynamic>>? _stockSub;
   StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
@@ -32,6 +37,8 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
 
   @override
   Future<void> close() async {
+    _searchDebounce?.cancel();
+    _searchCancelToken?.cancel('cubit closed');
     await _stockSub?.cancel();
     await _orderStatusSub?.cancel();
     await _orderUpdatedSub?.cancel();
@@ -85,19 +92,27 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
 
     try {
       Map<String, dynamic> data;
+      final initialQuery = <String, dynamic>{
+        '_t': DateTime.now().millisecondsSinceEpoch,
+        'page': 1,
+        'limit': _pageSize,
+      };
       if (qr.publicToken != null && qr.publicToken!.isNotEmpty) {
         final res = await _api.get<Map<String, dynamic>>(
           '${ApiEndpoints.publicQr}/${qr.publicToken}',
+          queryParameters: initialQuery,
         );
         data = res.data?['data'] as Map<String, dynamic>? ?? {};
       } else if (qr.hotelId.length >= 16 && qr.tableId == 'qr') {
         final res = await _api.get<Map<String, dynamic>>(
           '${ApiEndpoints.publicQr}/${qr.hotelId}',
+          queryParameters: initialQuery,
         );
         data = res.data?['data'] as Map<String, dynamic>? ?? {};
       } else {
         final res = await _api.get<Map<String, dynamic>>(
           '${ApiEndpoints.publicHotels}/${qr.hotelId}/menu',
+          queryParameters: initialQuery,
         );
         data = res.data?['data'] as Map<String, dynamic>? ?? {};
       }
@@ -115,6 +130,11 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       final products = (data['products'] as List<dynamic>? ?? [])
           .map((e) => MenuProduct.fromJson(e as Map<String, dynamic>))
           .toList();
+      final pag =
+          data['productsPagination'] as Map<String, dynamic>? ?? const {};
+      final totalProducts =
+          (pag['total'] as num?)?.toInt() ?? products.length;
+      final hasMore = pag['hasMore'] == true;
       final faqs = (data['faqs'] as List<dynamic>? ?? [])
           .map((e) => HotelFaqItem.fromJson(e as Map<String, dynamic>))
           .toList();
@@ -130,6 +150,10 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
           clearTable: table == null,
           categories: categories,
           products: products,
+          baseCurrentPage: 1,
+          baseTotalProducts: totalProducts,
+          baseHasMore: hasMore,
+          clearSearchResults: true,
           faqs: faqs,
           hotelHistory: history,
         ),
@@ -150,6 +174,271 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
 
   void selectCategory(String categoryId) {
     emit(state.copyWith(selectedCategoryId: categoryId));
+    _triggerDebouncedSearch();
+  }
+
+  void setDietaryFilter(String dietary) {
+    emit(state.copyWith(dietaryFilter: dietary));
+    _triggerDebouncedSearch();
+  }
+
+  void setSortOption(MenuSortOption option) {
+    emit(state.copyWith(sortOption: option));
+    _triggerDebouncedSearch();
+  }
+
+  void onSearchChanged(String query) {
+    emit(state.copyWith(searchQuery: query));
+    _triggerDebouncedSearch();
+  }
+
+  void clearSearchAndFilters() {
+    _searchDebounce?.cancel();
+    _searchCancelToken?.cancel('cleared');
+    emit(
+      state.copyWith(
+        searchQuery: '',
+        dietaryFilter: 'ALL',
+        sortOption: MenuSortOption.recommended,
+        selectedCategoryId: 'ALL',
+        isSearching: false,
+        clearSearchResults: true,
+      ),
+    );
+  }
+
+  void applyFilters({
+    required String categoryId,
+    required String dietary,
+    required MenuSortOption sortOption,
+  }) {
+    emit(
+      state.copyWith(
+        selectedCategoryId: categoryId,
+        dietaryFilter: dietary,
+        sortOption: sortOption,
+      ),
+    );
+    _triggerDebouncedSearch(immediate: true);
+  }
+
+  void _triggerDebouncedSearch({bool immediate = false}) {
+    _searchDebounce?.cancel();
+    _searchCancelToken?.cancel('superseded');
+
+    final hotelId = state.hotel?.id;
+    if (hotelId == null || hotelId.isEmpty) return;
+
+    final hasRemoteFilter =
+        state.searchQuery.trim().isNotEmpty ||
+        state.dietaryFilter != 'ALL' ||
+        state.selectedCategoryId != 'ALL' ||
+        state.sortOption != MenuSortOption.recommended;
+
+    if (!hasRemoteFilter) {
+      emit(state.copyWith(isSearching: false, clearSearchResults: true));
+      return;
+    }
+
+    if (immediate) {
+      _executeServerSearch(hotelId);
+      return;
+    }
+
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      _executeServerSearch(hotelId);
+    });
+  }
+
+  Future<void> _executeServerSearch(String hotelId) async {
+    _searchCancelToken?.cancel('superseded');
+    final cancelToken = CancelToken();
+    _searchCancelToken = cancelToken;
+
+    emit(state.copyWith(isSearching: true));
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        '${ApiEndpoints.publicHotels}/$hotelId/products',
+        queryParameters: {
+          'page': 1,
+          'limit': _pageSize,
+          if (state.searchQuery.trim().isNotEmpty)
+            'q': state.searchQuery.trim(),
+          if (state.selectedCategoryId != 'ALL')
+            'categoryId': state.selectedCategoryId,
+          if (state.dietaryFilter != 'ALL') 'dietary': state.dietaryFilter,
+          if (state.sortOption.apiValue.isNotEmpty)
+            'sort': state.sortOption.apiValue,
+        },
+        cancelToken: cancelToken,
+      );
+      if (cancelToken.isCancelled || isClosed) return;
+      final data = res.data?['data'] as Map<String, dynamic>? ?? {};
+      final rawList = data['products'] as List<dynamic>? ?? [];
+      final items = rawList
+          .map((e) => MenuProduct.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final pag = data['pagination'] as Map<String, dynamic>? ?? const {};
+      emit(
+        state.copyWith(
+          isSearching: false,
+          searchResults: items,
+          searchCurrentPage: 1,
+          searchTotalProducts: (pag['total'] as num?)?.toInt() ?? items.length,
+          searchHasMore: pag['hasMore'] == true,
+        ),
+      );
+    } on RequestCancelledException {
+      // Cancelled superseded search request: ignore silently.
+    } catch (_) {
+      if (!cancelToken.isCancelled && !isClosed) {
+        emit(state.copyWith(isSearching: false));
+      }
+    }
+  }
+
+  Future<void> loadMoreProducts() async {
+    final hotelId = state.hotel?.id;
+    if (hotelId == null ||
+        hotelId.isEmpty ||
+        state.isLoadingMore ||
+        state.isSearching ||
+        !state.hasMoreVisibleProducts) {
+      return;
+    }
+
+    final isSearchMode = state.searchResults != null;
+    final nextPage =
+        (isSearchMode ? state.searchCurrentPage : state.baseCurrentPage) + 1;
+
+    emit(state.copyWith(isLoadingMore: true));
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        '${ApiEndpoints.publicHotels}/$hotelId/products',
+        queryParameters: {
+          'page': nextPage,
+          'limit': _pageSize,
+          if (isSearchMode && state.searchQuery.trim().isNotEmpty)
+            'q': state.searchQuery.trim(),
+          if (isSearchMode && state.selectedCategoryId != 'ALL')
+            'categoryId': state.selectedCategoryId,
+          if (isSearchMode && state.dietaryFilter != 'ALL')
+            'dietary': state.dietaryFilter,
+          if (isSearchMode && state.sortOption.apiValue.isNotEmpty)
+            'sort': state.sortOption.apiValue,
+        },
+      );
+      if (isClosed) return;
+      final data = res.data?['data'] as Map<String, dynamic>? ?? {};
+      final rawList = data['products'] as List<dynamic>? ?? [];
+      final incoming = rawList
+          .map((e) => MenuProduct.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final pag = data['pagination'] as Map<String, dynamic>? ?? const {};
+      final hasMore = pag['hasMore'] == true;
+      final total = (pag['total'] as num?)?.toInt();
+
+      if (isSearchMode) {
+        final merged = List<MenuProduct>.from(state.searchResults!);
+        final existingIds = merged.map((e) => e.id).toSet();
+        for (final p in incoming) {
+          if (existingIds.add(p.id)) merged.add(p);
+        }
+        emit(
+          state.copyWith(
+            isLoadingMore: false,
+            searchResults: merged,
+            searchCurrentPage: nextPage,
+            searchTotalProducts: total ?? merged.length,
+            searchHasMore: hasMore,
+          ),
+        );
+      } else {
+        final merged = List<MenuProduct>.from(state.products);
+        final existingIds = merged.map((e) => e.id).toSet();
+        for (final p in incoming) {
+          if (existingIds.add(p.id)) merged.add(p);
+        }
+        emit(
+          state.copyWith(
+            isLoadingMore: false,
+            products: merged,
+            baseCurrentPage: nextPage,
+            baseTotalProducts: total ?? merged.length,
+            baseHasMore: hasMore,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!isClosed) emit(state.copyWith(isLoadingMore: false));
+    }
+  }
+
+  Future<CustomerOrder?> fetchOrderDetail(
+    String orderId, {
+    required String orderNumber,
+  }) async {
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        '${ApiEndpoints.customerOrders}/$orderId',
+        queryParameters: {'orderNumber': orderNumber},
+      );
+      final data = res.data?['data'] as Map<String, dynamic>? ?? {};
+      return CustomerOrder.fromJson(data);
+    } catch (e) {
+      _notify('Could not load order details: ${formatErrorMessage(e)}', isError: true);
+      return null;
+    }
+  }
+
+  Future<CustomerOrder?> rateProductInOrder({
+    required CustomerOrder order,
+    required String productId,
+    required int rating,
+    String? review,
+  }) async {
+    try {
+      final res = await _api.post<Map<String, dynamic>>(
+        '${ApiEndpoints.customerOrders}/${order.id}/rate',
+        data: {
+          'productId': productId,
+          'rating': rating,
+          'orderNumber': order.orderNumber,
+          if (review != null && review.trim().isNotEmpty)
+            'review': review.trim(),
+        },
+      );
+      final data = res.data?['data'] as Map<String, dynamic>? ?? {};
+      final stats = data['productStats'] as Map<String, dynamic>?;
+      if (stats != null) {
+        final nextAvg =
+            double.tryParse(stats['averageRating']?.toString() ?? '0') ?? 0.0;
+        final nextCount = (stats['ratingCount'] as num?)?.toInt() ?? 0;
+
+        MenuProduct updateListItem(MenuProduct item) => item.id == productId
+            ? item.copyWithRating(averageRating: nextAvg, ratingCount: nextCount)
+            : item;
+
+        emit(
+          state.copyWith(
+            products: state.products.map(updateListItem).toList(),
+            searchResults: state.searchResults?.map(updateListItem).toList(),
+          ),
+        );
+      }
+
+      final nextRatings = Map<String, int>.from(order.productRatings)
+        ..[productId] = rating;
+      final updatedOrder = order.copyWith(productRatings: nextRatings);
+      if (state.activeOrder?.id == order.id) {
+        emit(state.copyWith(activeOrder: updatedOrder));
+      }
+      _notify('Thanks for rating $rating ★!');
+      return updatedOrder;
+    } catch (e) {
+      _notify(formatErrorMessage(e), isError: true);
+      return null;
+    }
   }
 
   void selectSection(HotelMenuSection section) {
@@ -191,6 +480,62 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       next[key] = existing.copyWith(qty: existing.qty + qty);
     } else {
       next[key] = CartLineItem(product: product, qty: qty, variant: variant);
+    }
+    emit(state.copyWith(cart: next));
+  }
+
+  void incrementProductInCart(
+    MenuProduct product, {
+    ProductVariant? variant,
+  }) {
+    final next = Map<String, CartLineItem>.from(state.cart);
+    if (variant != null) {
+      final key = _cartKey(product.id, variant.name);
+      final existing = next[key];
+      next[key] = existing != null
+          ? existing.copyWith(qty: existing.qty + 1)
+          : CartLineItem(product: product, qty: 1, variant: variant);
+      emit(state.copyWith(cart: next));
+      return;
+    }
+
+    final matchingKey = next.keys.lastWhere(
+      (k) => k == product.id || k.startsWith('${product.id}::'),
+      orElse: () => '',
+    );
+    if (matchingKey.isNotEmpty) {
+      final existing = next[matchingKey]!;
+      next[matchingKey] = existing.copyWith(qty: existing.qty + 1);
+      emit(state.copyWith(cart: next));
+      return;
+    }
+    final defaultVariant =
+        product.variants.isNotEmpty ? product.variants.first : null;
+    final key = _cartKey(product.id, defaultVariant?.name);
+    next[key] = CartLineItem(
+      product: product,
+      qty: 1,
+      variant: defaultVariant,
+    );
+    emit(state.copyWith(cart: next));
+  }
+
+  void incrementCartItemByKey(String key) {
+    final existing = state.cart[key];
+    if (existing == null) return;
+    final next = Map<String, CartLineItem>.from(state.cart);
+    next[key] = existing.copyWith(qty: existing.qty + 1);
+    emit(state.copyWith(cart: next));
+  }
+
+  void decrementCartItemByKey(String key) {
+    final existing = state.cart[key];
+    if (existing == null) return;
+    final next = Map<String, CartLineItem>.from(state.cart);
+    if (existing.qty <= 1) {
+      next.remove(key);
+    } else {
+      next[key] = existing.copyWith(qty: existing.qty - 1);
     }
     emit(state.copyWith(cart: next));
   }
@@ -315,8 +660,8 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
           'hotelSlug': hotel?.slug ?? qr?.hotelId,
           if (qr?.tableId != null) 'tableId': qr!.tableId,
         },
-        'guestName': guestName,
-        'guestPhone': guestPhone,
+        'customerName': guestName,
+        'customerPhone': guestPhone,
         if (state.appliedCoupon != null) 'couponCode': state.appliedCoupon!.code,
         if (state.tipAmount > 0) 'tipAmount': state.tipAmount,
         if (notes.trim().isNotEmpty) 'notes': notes.trim(),
@@ -445,12 +790,17 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
     final newStatus = event['status']?.toString().toUpperCase();
     if (orderId == null || newStatus == null) return;
 
+    final rawWaiter = event['waiter'] as Map<String, dynamic>?;
+    final assignedWaiter =
+        rawWaiter != null ? AssignedWaiter.fromJson(rawWaiter) : null;
+
     final active = state.activeOrder;
     final matchedActive = active != null && active.id == orderId;
     final nextActive = matchedActive
         ? active.copyWith(
             status: newStatus,
             updatedAt: event['updatedAt']?.toString(),
+            waiter: assignedWaiter,
           )
         : active;
 

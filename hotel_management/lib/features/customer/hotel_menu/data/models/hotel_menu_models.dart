@@ -50,8 +50,8 @@ class PublicHotelInfo extends Equatable {
 
   String? get effectivePhone =>
       (contactPhone != null && contactPhone!.trim().isNotEmpty)
-          ? contactPhone
-          : ownerMobile;
+      ? contactPhone
+      : ownerMobile;
 
   List<String> get galleryImages {
     if (images.isNotEmpty) return images;
@@ -153,8 +153,7 @@ class ProductVariant extends Equatable {
   factory ProductVariant.fromJson(Map<String, dynamic> json) {
     return ProductVariant(
       name: json['name']?.toString() ?? '',
-      priceDelta:
-          double.tryParse(json['priceDelta']?.toString() ?? '0') ?? 0.0,
+      priceDelta: double.tryParse(json['priceDelta']?.toString() ?? '0') ?? 0.0,
       isDefault: json['isDefault'] == true,
     );
   }
@@ -184,6 +183,9 @@ class MenuProduct extends Equatable {
     this.isOutOfStock = false,
     this.stockQuantity,
     this.variants = const [],
+    this.showRatings = true,
+    this.averageRating = 0.0,
+    this.ratingCount = 0,
     this.raw = const {},
   });
 
@@ -200,12 +202,17 @@ class MenuProduct extends Equatable {
   final bool isOutOfStock;
   final int? stockQuantity;
   final List<ProductVariant> variants;
+  final bool showRatings;
+  final double averageRating;
+  final int ratingCount;
   final Map<String, dynamic> raw;
 
   bool get isStarter => mealCourse == 'STARTER';
   bool get isVeg => dietaryType == 'VEG' || dietaryType == 'VEGAN';
   bool get isDisabled =>
-      isOutOfStock || !isAvailable || (stockQuantity != null && stockQuantity! <= 0);
+      isOutOfStock ||
+      !isAvailable ||
+      (stockQuantity != null && stockQuantity! <= 0);
 
   String? get thumbnailUrl {
     if (images.isNotEmpty) return images.first;
@@ -236,6 +243,37 @@ class MenuProduct extends Equatable {
       isOutOfStock: isOutOfStock ?? this.isOutOfStock,
       stockQuantity: stockQuantity,
       variants: variants,
+      showRatings: showRatings,
+      averageRating: averageRating,
+      ratingCount: ratingCount,
+      raw: nextRaw,
+    );
+  }
+
+  MenuProduct copyWithRating({
+    required double averageRating,
+    required int ratingCount,
+  }) {
+    final nextRaw = Map<String, dynamic>.from(raw)
+      ..['averageRating'] = averageRating.toStringAsFixed(2)
+      ..['ratingCount'] = ratingCount;
+    return MenuProduct(
+      id: id,
+      categoryId: categoryId,
+      name: name,
+      price: price,
+      dietaryType: dietaryType,
+      mealCourse: mealCourse,
+      description: description,
+      imageUrl: imageUrl,
+      images: images,
+      isAvailable: isAvailable,
+      isOutOfStock: isOutOfStock,
+      stockQuantity: stockQuantity,
+      variants: variants,
+      showRatings: showRatings,
+      averageRating: averageRating,
+      ratingCount: ratingCount,
       raw: nextRaw,
     );
   }
@@ -265,6 +303,10 @@ class MenuProduct extends Equatable {
       isOutOfStock: json['isOutOfStock'] == true,
       stockQuantity: (json['stockQuantity'] as num?)?.toInt(),
       variants: rawVariants,
+      showRatings: json['showRatings'] != false,
+      averageRating:
+          double.tryParse(json['averageRating']?.toString() ?? '0') ?? 0.0,
+      ratingCount: (json['ratingCount'] as num?)?.toInt() ?? 0,
       raw: resolvedRaw,
     );
   }
@@ -277,6 +319,8 @@ class MenuProduct extends Equatable {
     isAvailable,
     isOutOfStock,
     stockQuantity,
+    averageRating,
+    ratingCount,
   ];
 }
 
@@ -304,17 +348,14 @@ class HotelFaqItem extends Equatable {
 }
 
 class CartLineItem extends Equatable {
-  const CartLineItem({
-    required this.product,
-    required this.qty,
-    this.variant,
-  });
+  const CartLineItem({required this.product, required this.qty, this.variant});
 
   final MenuProduct product;
   final int qty;
   final ProductVariant? variant;
 
-  double get unitPrice => product.price + (variant?.priceDelta ?? 0.0);
+  double get unitPrice =>
+      (product.price + (variant?.priceDelta ?? 0.0)).clamp(0.0, 99999999.0);
   double get lineTotal => unitPrice * qty;
 
   CartLineItem copyWith({int? qty}) =>
@@ -323,7 +364,8 @@ class CartLineItem extends Equatable {
   Map<String, dynamic> toOrderItemPayload() => {
     'productId': product.id,
     'quantity': qty,
-    if (variant != null && variant!.name.isNotEmpty) 'variantName': variant!.name,
+    if (variant != null && variant!.name.isNotEmpty)
+      'variantName': variant!.name,
   };
 
   @override
@@ -357,6 +399,7 @@ class CouponValidationResult extends Equatable {
 class CustomerOrderItem extends Equatable {
   const CustomerOrderItem({
     required this.id,
+    required this.productId,
     required this.productName,
     required this.quantity,
     required this.unitPrice,
@@ -364,6 +407,7 @@ class CustomerOrderItem extends Equatable {
   });
 
   final String id;
+  final String productId;
   final String productName;
   final int quantity;
   final String unitPrice;
@@ -372,6 +416,7 @@ class CustomerOrderItem extends Equatable {
   factory CustomerOrderItem.fromJson(Map<String, dynamic> json) {
     return CustomerOrderItem(
       id: json['id']?.toString() ?? '',
+      productId: json['productId']?.toString() ?? '',
       productName:
           json['productName']?.toString() ?? json['name']?.toString() ?? 'Item',
       quantity: (json['quantity'] as num?)?.toInt() ?? 1,
@@ -382,6 +427,7 @@ class CustomerOrderItem extends Equatable {
 
   Map<String, dynamic> toJson() => {
     'id': id,
+    'productId': productId,
     'productName': productName,
     'quantity': quantity,
     'unitPrice': unitPrice,
@@ -389,7 +435,41 @@ class CustomerOrderItem extends Equatable {
   };
 
   @override
-  List<Object?> get props => [id, productName, quantity, lineTotal];
+  List<Object?> get props => [id, productId, productName, quantity, lineTotal];
+}
+
+class AssignedWaiter extends Equatable {
+  const AssignedWaiter({
+    required this.id,
+    required this.name,
+    required this.phone,
+    this.photoUrl,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String? photoUrl;
+
+  factory AssignedWaiter.fromJson(Map<String, dynamic> json) {
+    final rawPhoto = resolveMediaUrl(json['photoUrl']?.toString());
+    return AssignedWaiter(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Waiter',
+      phone: json['phone']?.toString() ?? '',
+      photoUrl: rawPhoto.isNotEmpty ? rawPhoto : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'phone': phone,
+    'photoUrl': photoUrl,
+  };
+
+  @override
+  List<Object?> get props => [id, name, phone, photoUrl];
 }
 
 class CustomerOrder extends Equatable {
@@ -408,6 +488,8 @@ class CustomerOrder extends Equatable {
     this.createdAt,
     this.updatedAt,
     this.items = const [],
+    this.productRatings = const {},
+    this.waiter,
   });
 
   final String id;
@@ -424,16 +506,24 @@ class CustomerOrder extends Equatable {
   final String? createdAt;
   final String? updatedAt;
   final List<CustomerOrderItem> items;
+  final Map<String, int> productRatings;
+  final AssignedWaiter? waiter;
 
   bool get isPaid =>
       status.toUpperCase() == 'PAID' || paymentStatus.toUpperCase() == 'PAID';
   bool get isCancelled =>
       status.toUpperCase() == 'CANCELLED' || status.toUpperCase() == 'REJECTED';
+  bool get canRateItems {
+    final s = status.toUpperCase();
+    return s == 'SERVED' || s == 'PAYMENT_PENDING' || s == 'PAID';
+  }
 
   CustomerOrder copyWith({
     String? status,
     String? paymentStatus,
     String? updatedAt,
+    Map<String, int>? productRatings,
+    AssignedWaiter? waiter,
   }) {
     return CustomerOrder(
       id: id,
@@ -450,6 +540,8 @@ class CustomerOrder extends Equatable {
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       items: items,
+      productRatings: productRatings ?? this.productRatings,
+      waiter: waiter ?? this.waiter,
     );
   }
 
@@ -457,6 +549,15 @@ class CustomerOrder extends Equatable {
     final rawItems = (json['items'] as List<dynamic>? ?? const [])
         .map((e) => CustomerOrderItem.fromJson(e as Map<String, dynamic>))
         .toList();
+    final rawRatings = json['productRatings'] as Map<String, dynamic>?;
+    final ratings = <String, int>{};
+    if (rawRatings != null) {
+      for (final entry in rawRatings.entries) {
+        final score = (entry.value as num?)?.toInt();
+        if (score != null) ratings[entry.key] = score;
+      }
+    }
+    final rawWaiter = json['waiter'] as Map<String, dynamic>?;
     return CustomerOrder(
       id: json['id']?.toString() ?? '',
       orderNumber: json['orderNumber']?.toString() ?? '',
@@ -472,6 +573,8 @@ class CustomerOrder extends Equatable {
       createdAt: json['createdAt']?.toString() ?? json['placedAt']?.toString(),
       updatedAt: json['updatedAt']?.toString(),
       items: rawItems,
+      productRatings: ratings,
+      waiter: rawWaiter != null ? AssignedWaiter.fromJson(rawWaiter) : null,
     );
   }
 
@@ -490,6 +593,7 @@ class CustomerOrder extends Equatable {
     'createdAt': createdAt,
     'updatedAt': updatedAt,
     'items': items.map((e) => e.toJson()).toList(),
+    'waiter': waiter?.toJson(),
   };
 
   @override
@@ -501,6 +605,7 @@ class CustomerOrder extends Equatable {
     tipAmount,
     totalAmount,
     items,
+    waiter,
   ];
 }
 

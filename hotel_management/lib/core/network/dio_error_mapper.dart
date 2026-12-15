@@ -19,7 +19,7 @@ abstract final class DioErrorMapper {
       case DioExceptionType.badCertificate:
         return const NetworkException('Secure connection verification failed.');
       case DioExceptionType.cancel:
-        return const ServerException('Request was cancelled.');
+        return const RequestCancelledException('Request was cancelled.');
       case DioExceptionType.badResponse:
       case DioExceptionType.unknown:
         final statusCode = error.response?.statusCode;

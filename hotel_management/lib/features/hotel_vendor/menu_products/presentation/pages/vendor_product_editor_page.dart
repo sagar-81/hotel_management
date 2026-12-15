@@ -80,6 +80,7 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
 
     _nameCtrl = TextEditingController(text: p?['name']?.toString() ?? '');
     _priceCtrl = TextEditingController(text: p?['price']?.toString() ?? '');
+    _priceCtrl.addListener(_onPriceChanged);
     _stockCtrl = TextEditingController(
       text: p?['stockQuantity']?.toString() ?? '',
     );
@@ -113,9 +114,14 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
         .toList();
   }
 
+  void _onPriceChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _priceCtrl.removeListener(_onPriceChanged);
     _priceCtrl.dispose();
     _stockCtrl.dispose();
     _prepTimeCtrl.dispose();
@@ -209,16 +215,41 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
     }
   }
 
-  Future<void> _showAddVariantDialog() async {
-    final nameCtrl = TextEditingController();
-    final deltaCtrl = TextEditingController(text: '0.00');
+  double get _basePriceValue =>
+      double.tryParse(_priceCtrl.text.trim()) ?? 0.0;
+
+  String _formatMoney(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+
+  Future<void> _showAddOrEditVariantDialog({int? editIndex}) async {
+    final existing = editIndex != null ? _variants[editIndex] : null;
+    final base = _basePriceValue;
+    final existingDelta = existing != null
+        ? (double.tryParse(existing['priceDelta']?.toString() ?? '0') ?? 0.0)
+        : 0.0;
+    final initialSellingPrice = existing != null
+        ? (base + existingDelta).clamp(0.0, 99999999.0)
+        : base;
+
+    final nameCtrl = TextEditingController(
+      text: existing?['name']?.toString() ?? '',
+    );
+    final priceCtrl = TextEditingController(
+      text: initialSellingPrice > 0 ? _formatMoney(initialSellingPrice) : '',
+    );
+    bool isDefault = existing?['isDefault'] == true ||
+        (editIndex == null && _variants.isEmpty);
     String? dialogErr;
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Add Portion / Variant'),
+          title: Text(
+            editIndex != null
+                ? 'Edit Portion / Price'
+                : 'Add Portion / Size',
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -232,16 +263,33 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
               ],
               AppTextField(
                 controller: nameCtrl,
-                label: 'Portion Name (e.g. Half, Full, Family)',
+                label: 'Portion Name (e.g. Half, Full, 1 Ltr)',
               ),
               const SizedBox(height: AppSpacing.sm),
               AppTextField(
-                controller: deltaCtrl,
-                label: 'Extra Price (₹) above base price',
+                controller: priceCtrl,
+                label: 'Selling Price for this Portion (₹)',
+                hintText: base > 0
+                    ? 'e.g. ${_formatMoney((base / 2).roundToDouble())} for Half'
+                    : 'e.g. 60',
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 inputFormatters: AppInputValidators.priceFormatters,
+              ),
+              if (base > 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Base Price is ₹${_formatMoney(base)}. Enter final price for this portion (e.g. ₹${_formatMoney((base / 2).roundToDouble())} for Half).',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+              ],
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: isDefault,
+                title: const Text('Default portion'),
+                onChanged: (v) =>
+                    setDialogState(() => isDefault = v ?? false),
               ),
             ],
           ),
@@ -253,34 +301,53 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
             FilledButton(
               onPressed: () {
                 final vName = nameCtrl.text.trim();
-                final delta = deltaCtrl.text.trim();
+                final rawSelling = priceCtrl.text.trim();
                 if (vName.isEmpty) {
                   setDialogState(() => dialogErr = 'Portion name is required.');
                   return;
                 }
-                if (!AppInputValidators.isValidPrice(delta, allowZero: true)) {
+                if (!AppInputValidators.isValidPrice(
+                  rawSelling,
+                  allowZero: true,
+                )) {
                   setDialogState(
-                    () => dialogErr = 'Enter a valid numeric extra price.',
+                    () => dialogErr = 'Enter a valid selling price (e.g. 60).',
                   );
                   return;
                 }
+                final sellingPrice = double.parse(rawSelling);
+                final deltaVal = sellingPrice - _basePriceValue;
+                final deltaStr = deltaVal.toStringAsFixed(2);
                 setState(() {
-                  _variants.add({
+                  if (isDefault) {
+                    for (var k = 0; k < _variants.length; k++) {
+                      _variants[k] = {
+                        ..._variants[k],
+                        'isDefault': false,
+                      };
+                    }
+                  }
+                  final entry = <String, dynamic>{
                     'name': vName,
-                    'priceDelta': delta.contains('.') ? delta : '$delta.00',
-                    'isDefault': _variants.isEmpty,
-                  });
+                    'priceDelta': deltaStr,
+                    'isDefault': isDefault,
+                  };
+                  if (editIndex != null) {
+                    _variants[editIndex] = entry;
+                  } else {
+                    _variants.add(entry);
+                  }
                 });
                 Navigator.of(ctx).pop();
               },
-              child: const Text('Add'),
+              child: Text(editIndex != null ? 'Save' : 'Add'),
             ),
           ],
         ),
       ),
     );
     nameCtrl.dispose();
-    deltaCtrl.dispose();
+    priceCtrl.dispose();
   }
 
   Future<void> _save() async {
@@ -741,7 +808,7 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                             ),
                           ),
                           OutlinedButton.icon(
-                            onPressed: _showAddVariantDialog,
+                            onPressed: _showAddOrEditVariantDialog,
                             icon: const Icon(Icons.add, size: 18),
                             label: const Text('Add Portion'),
                           ),
@@ -753,21 +820,37 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                         runSpacing: 6,
                         children: [
                           ActionChip(
-                            label: const Text('+ Half / Full'),
+                            label: Text(
+                              _basePriceValue > 0
+                                  ? '+ Half (₹${_formatMoney((_basePriceValue / 2).roundToDouble())}) / Full (₹${_formatMoney(_basePriceValue)})'
+                                  : '+ Half / Full',
+                            ),
                             onPressed: () {
+                              final base = _basePriceValue;
+                              final halfTarget =
+                                  base > 0 ? (base / 2).roundToDouble() : 0.0;
+                              final halfDelta = base > 0
+                                  ? (halfTarget - base).toStringAsFixed(2)
+                                  : '0.00';
+                              final fullDelta =
+                                  base > 0 ? '0.00' : '60.00';
                               setState(() {
-                                if (!_variants.any((v) => v['name'] == 'Half')) {
+                                if (!_variants.any(
+                                  (v) => v['name'] == 'Half',
+                                )) {
                                   _variants.add({
                                     'name': 'Half',
-                                    'priceDelta': '0.00',
-                                    'isDefault': _variants.isEmpty,
+                                    'priceDelta': halfDelta,
+                                    'isDefault': false,
                                   });
                                 }
-                                if (!_variants.any((v) => v['name'] == 'Full')) {
+                                if (!_variants.any(
+                                  (v) => v['name'] == 'Full',
+                                )) {
                                   _variants.add({
                                     'name': 'Full',
-                                    'priceDelta': '60.00',
-                                    'isDefault': false,
+                                    'priceDelta': fullDelta,
+                                    'isDefault': true,
                                   });
                                 }
                               });
@@ -844,18 +927,74 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                       else
                         ...List.generate(_variants.length, (i) {
                           final v = _variants[i];
+                          final delta =
+                              double.tryParse(
+                                v['priceDelta']?.toString() ?? '0',
+                              ) ??
+                              0.0;
+                          final selling =
+                              (_basePriceValue + delta).clamp(0.0, 99999999.0);
                           return ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            title: Text('${v['name']}'),
-                            subtitle: Text('+ ₹${v['priceDelta']}'),
-                            trailing: IconButton(
-                              icon: Icon(
-                                Icons.delete_outline,
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                              onPressed: () =>
-                                  setState(() => _variants.removeAt(i)),
+                            title: Row(
+                              children: [
+                                Text(
+                                  '${v['name']}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                if (v['isDefault'] == true) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryContainer,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      'Default',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            subtitle: Text(
+                              _basePriceValue > 0
+                                  ? 'Selling Price: ₹${_formatMoney(selling)}'
+                                  : 'Adjustment: ${delta >= 0 ? '+' : ''}₹${delta.toStringAsFixed(2)}',
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                  ),
+                                  tooltip: 'Edit Portion',
+                                  onPressed: () =>
+                                      _showAddOrEditVariantDialog(editIndex: i),
+                                ),
+                                IconButton(
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
+                                  tooltip: 'Delete Portion',
+                                  onPressed: () =>
+                                      setState(() => _variants.removeAt(i)),
+                                ),
+                              ],
                             ),
                           );
                         }),

@@ -7,6 +7,29 @@ class VoiceAlertService {
 
   static bool voiceEnabled = true;
   static String speechLang = 'en-IN';
+  static final Set<String> _announcedOrderIds = <String>{};
+
+  static Future<void> unlockAudio() => unlockPlatformAudio();
+
+  static Future<void> playTestBell() async {
+    await unlockPlatformAudio();
+    await playPlatformRingChime();
+  }
+
+  static Future<void> playRingAndAnnounce({
+    required String message,
+    String? orderId,
+  }) async {
+    if (!voiceEnabled) return;
+    if (orderId != null && orderId.isNotEmpty) {
+      if (_announcedOrderIds.contains(orderId)) return;
+      _announcedOrderIds.add(orderId);
+      if (_announcedOrderIds.length > 200) {
+        _announcedOrderIds.remove(_announcedOrderIds.first);
+      }
+    }
+    await speakPlatformVoice(message, lang: speechLang);
+  }
 
   static Future<void> announceNewOrder(String message) async {
     if (!voiceEnabled) return;

@@ -32,6 +32,10 @@ class ValidationException extends AppException {
   const ValidationException(super.message) : super(statusCode: 400);
 }
 
+class RequestCancelledException extends AppException {
+  const RequestCancelledException([super.message = 'Request cancelled.']);
+}
+
 String formatErrorMessage(Object error) {
   if (error is AppException) return error.message;
   return error.toString();

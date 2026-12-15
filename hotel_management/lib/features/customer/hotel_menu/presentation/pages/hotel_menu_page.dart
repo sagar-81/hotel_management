@@ -73,13 +73,25 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
   final _phoneCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   final _couponCtrl = TextEditingController();
+  final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   final _bannerPageCtrl = PageController();
   int _bannerIndex = 0;
+  String? _checkoutValidationError;
 
   @override
   void initState() {
     super.initState();
     _prefillGuest();
+    _scrollCtrl.addListener(_onMenuScroll);
+  }
+
+  void _onMenuScroll() {
+    if (!_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    if (pos.pixels >= pos.maxScrollExtent - 280) {
+      context.read<HotelMenuCubit>().loadMoreProducts();
+    }
   }
 
   @override
@@ -98,6 +110,9 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     _phoneCtrl.dispose();
     _notesCtrl.dispose();
     _couponCtrl.dispose();
+    _searchCtrl.dispose();
+    _scrollCtrl.removeListener(_onMenuScroll);
+    _scrollCtrl.dispose();
     _bannerPageCtrl.dispose();
     super.dispose();
   }
@@ -114,50 +129,178 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
         _phoneCtrl.text = digits.substring(digits.length - 10);
       }
     }
-    final (savedName, savedPhone) =
-        await context.read<HotelMenuCubit>().loadSavedGuestInfo();
+    final (savedName, savedPhone) = await context
+        .read<HotelMenuCubit>()
+        .loadSavedGuestInfo();
     if (!mounted) return;
     if (_nameCtrl.text.trim().isEmpty) _nameCtrl.text = savedName;
     if (_phoneCtrl.text.trim().isEmpty) _phoneCtrl.text = savedPhone;
   }
 
-  void _openProductDetail(MenuProduct product, HotelMenuState state) {
-    final hotel = state.hotel;
-    showModalBottomSheet<void>(
+  Future<void> _showPortionPickerSheet(
+    MenuProduct product,
+    HotelMenuCubit cubit,
+    String currencySymbol,
+  ) async {
+    await showModalBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => ProductDetailSheet(
-        product: product.raw,
-        currency: hotel?.currency ?? 'INR',
-        initialQty: state.productQtyInCart(product.id),
-        onAddToCart: (qty, variantJson) {
-          final variant = variantJson != null
-              ? ProductVariant.fromJson(variantJson)
-              : null;
-          context.read<HotelMenuCubit>().addToCart(
-            product,
-            qty: qty,
-            variant: variant,
-          );
-        },
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Select Portion • ${product.name}',
+                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              ...product.variants.map((v) {
+                final vPrice = (product.price + v.priceDelta).clamp(
+                  0.0,
+                  99999999.0,
+                );
+                final formatted = vPrice == vPrice.roundToDouble()
+                    ? vPrice.toStringAsFixed(0)
+                    : vPrice.toStringAsFixed(2);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      cubit.incrementProductInCart(product, variant: v);
+                      Navigator.of(ctx).pop();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFFFFFFF), Color(0xFFF1F6FF)],
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              v.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '$currencySymbol$formatted',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: AppColors.primaryGradient,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Text(
+                              '+ ADD',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Future<void> _submitOrder(HotelMenuCubit cubit, HotelMenuState state) async {
+  void _openProductDetail(MenuProduct product, HotelMenuState state) {
+    final hotel = state.hotel;
+    final cubit = context.read<HotelMenuCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => ProductDetailSheet(
+          product: product.raw,
+          currency: hotel?.currency ?? 'INR',
+          initialQty: state.productQtyInCart(product.id),
+          onAddToCart: (qty, variantJson) {
+            final variant = variantJson != null
+                ? ProductVariant.fromJson(variantJson)
+                : null;
+            cubit.addToCart(product, qty: qty, variant: variant);
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _submitOrder(
+    HotelMenuCubit cubit,
+    HotelMenuState state, {
+    VoidCallback? onOrderSubmitted,
+    void Function(String? err)? onValidationChanged,
+  }) async {
+    setState(() => _checkoutValidationError = null);
+    onValidationChanged?.call(null);
+
     if (!state.addingToActiveOrder) {
       if (_nameCtrl.text.trim().length < 2) {
+        const msg = 'Please enter your Name.';
+        setState(() => _checkoutValidationError = msg);
+        onValidationChanged?.call(msg);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please enter your Name.')),
+          const SnackBar(content: Text(msg)),
         );
         return;
       }
       if (!AppInputValidators.isValidPhone10(_phoneCtrl.text.trim())) {
+        const msg = 'Please enter a valid 10-digit Mobile Number.';
+        setState(() => _checkoutValidationError = msg);
+        onValidationChanged?.call(msg);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Please enter a valid 10-digit Mobile Number.'),
-          ),
+          const SnackBar(content: Text(msg)),
         );
         return;
       }
@@ -169,6 +312,15 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     );
     if (ok && mounted) {
       _couponCtrl.clear();
+      setState(() => _checkoutValidationError = null);
+      onOrderSubmitted?.call();
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(
+          0,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+        );
+      }
     }
   }
 
@@ -231,9 +383,9 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
             TextButton.icon(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: upiId));
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  const SnackBar(content: Text('UPI ID copied!')),
-                );
+                ScaffoldMessenger.of(
+                  ctx,
+                ).showSnackBar(const SnackBar(content: Text('UPI ID copied!')));
               },
               icon: const Icon(Icons.copy_outlined, size: 16),
               label: const Text('Copy UPI ID'),
@@ -271,16 +423,69 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
         }
       },
       builder: (context, state) {
+        final cubit = context.read<HotelMenuCubit>();
         final content = _buildContent(context, state);
-        if (!widget.isGuestMode) return content;
+        final floatingBtn =
+            (!state.isLoading &&
+                state.hotel != null &&
+                state.hotelHistory.isNotEmpty)
+            ? FloatingActionButton.extended(
+                onPressed: () => _openPastOrdersSheet(
+                  context,
+                  cubit,
+                  state,
+                  state.hotel!,
+                  state.hotel!.currency,
+                ),
+                backgroundColor: const Color(0xFF1E3A8A),
+                foregroundColor: Colors.white,
+                icon: const Icon(Icons.history_rounded),
+                label: Text(
+                  'Past Orders (${state.hotelHistory.length})',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              )
+            : null;
+        final bottomBar = _buildStickyBottomBar(context, cubit, state);
+
+        if (!widget.isGuestMode) {
+          return Scaffold(
+            backgroundColor: Colors.transparent,
+            floatingActionButton: floatingBtn,
+            bottomNavigationBar: bottomBar,
+            body: content,
+          );
+        }
         return Scaffold(
+          floatingActionButton: floatingBtn,
+          bottomNavigationBar: bottomBar,
           appBar: AppBar(
+            foregroundColor: Colors.white,
+            flexibleSpace: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFF0F172A),
+                    Color(0xFF1E3A8A),
+                    Color(0xFF1D4ED8),
+                  ],
+                ),
+              ),
+            ),
             leading: IconButton(
               icon: const Icon(Icons.arrow_back_rounded),
               tooltip: 'Back to Scanner',
               onPressed: () => widget.onNavigate(AppRoutes.login),
             ),
-            title: Text(state.hotel?.name ?? 'Hotel Menu'),
+            title: Text(
+              state.hotel?.name ?? 'Hotel Menu',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             actions: const [
               LanguageSwitcher(),
               SizedBox(width: AppSpacing.xs),
@@ -314,9 +519,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                 label: 'Go to QR Scanner',
                 fullWidth: false,
                 onPressed: () => widget.onNavigate(
-                  widget.isGuestMode
-                      ? AppRoutes.login
-                      : AppRoutes.customerHome,
+                  widget.isGuestMode ? AppRoutes.login : AppRoutes.customerHome,
                 ),
               ),
             ],
@@ -337,6 +540,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     );
 
     return SingleChildScrollView(
+      controller: _scrollCtrl,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -357,22 +561,23 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const SizedBox(height: AppSpacing.md),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ChoiceChip(
-                          avatar: const Icon(
-                            Icons.restaurant_menu_rounded,
-                            size: 17,
+                    if (state.activeOrder != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ChoiceChip(
+                            avatar: const Icon(
+                              Icons.restaurant_menu_rounded,
+                              size: 17,
+                            ),
+                            label: Text('Menu (${state.products.length})'),
+                            selected:
+                                state.activeSection == HotelMenuSection.menu,
+                            onSelected: (_) =>
+                                cubit.selectSection(HotelMenuSection.menu),
                           ),
-                          label: Text('Menu (${state.products.length})'),
-                          selected: state.activeSection == HotelMenuSection.menu,
-                          onSelected: (_) =>
-                              cubit.selectSection(HotelMenuSection.menu),
-                        ),
-                        if (state.activeOrder != null)
                           ChoiceChip(
                             avatar: const Icon(
                               Icons.receipt_long_rounded,
@@ -388,21 +593,9 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                               HotelMenuSection.currentOrder,
                             ),
                           ),
-                        if (state.hotelHistory.isNotEmpty)
-                          ChoiceChip(
-                            avatar: const Icon(Icons.history_rounded, size: 17),
-                            label: Text(
-                              'Past Orders (${state.hotelHistory.length})',
-                            ),
-                            selected:
-                                state.activeSection ==
-                                HotelMenuSection.pastOrders,
-                            onSelected: (_) => cubit.selectSection(
-                              HotelMenuSection.pastOrders,
-                            ),
-                          ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                     if (state.addingToActiveOrder &&
                         state.activeOrder != null) ...[
                       const SizedBox(height: AppSpacing.sm),
@@ -458,9 +651,40 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                     ],
                     if (state.activeSection == HotelMenuSection.menu) ...[
                       const SizedBox(height: AppSpacing.md),
-                      _buildCategoryFilterRow(context, cubit, state),
-                      const SizedBox(height: AppSpacing.md),
+                      _buildSearchAndFilterBar(context, cubit, state),
+                      const SizedBox(height: AppSpacing.sm),
                       _buildProductGrid(context, cubit, state, currency),
+                      if (state.isLoadingMore)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                SizedBox(width: 10),
+                                Text('Loading more dishes...'),
+                              ],
+                            ),
+                          ),
+                        )
+                      else if (state.hasMoreVisibleProducts)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.sm),
+                          child: Center(
+                            child: OutlinedButton.icon(
+                              onPressed: cubit.loadMoreProducts,
+                              icon: const Icon(Icons.expand_more_rounded),
+                              label: const Text('Load More Dishes'),
+                            ),
+                          ),
+                        ),
                       if (state.cartCount > 0) ...[
                         const SizedBox(height: AppSpacing.md),
                         _buildCheckoutCard(
@@ -472,13 +696,22 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                         ),
                       ],
                     ],
-                    if (state.activeSection == HotelMenuSection.pastOrders &&
-                        state.hotelHistory.isNotEmpty)
-                      _buildPastOrdersSection(context, state, hotel, currency),
+                    if (state.hotelHistory.isNotEmpty)
+                      _buildPastOrdersSection(
+                        context,
+                        cubit,
+                        state,
+                        hotel,
+                        currency,
+                      ),
                     if (state.faqs.isNotEmpty ||
                         (hotel.termsAndConditions?.trim().isNotEmpty == true) ||
                         (hotel.privacyPolicy?.trim().isNotEmpty == true))
                       _buildPoliciesSection(context, hotel, state.faqs),
+                    if (state.hotelHistory.isNotEmpty ||
+                        state.cartCount > 0 ||
+                        state.activeOrder != null)
+                      const SizedBox(height: 92),
                   ],
                 ),
               ),
@@ -520,7 +753,15 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => Container(
                     decoration: const BoxDecoration(
-                      gradient: AppColors.primaryGradient,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF0F172A),
+                          Color(0xFF1E3A8A),
+                          Color(0xFF2447FF),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -528,7 +769,15 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
             else
               Container(
                 decoration: const BoxDecoration(
-                  gradient: AppColors.primaryGradient,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFF0F172A),
+                      Color(0xFF1E3A8A),
+                      Color(0xFF2447FF),
+                    ],
+                  ),
                 ),
               ),
             IgnorePointer(
@@ -555,7 +804,10 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                   ),
                   icon: const Icon(Icons.chevron_left_rounded),
                   onPressed: () {
-                    final prev = (_bannerIndex - 1).clamp(0, gallery.length - 1);
+                    final prev = (_bannerIndex - 1).clamp(
+                      0,
+                      gallery.length - 1,
+                    );
                     _bannerPageCtrl.animateToPage(
                       prev,
                       duration: const Duration(milliseconds: 250),
@@ -615,7 +867,8 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                               ],
                             ),
                             clipBehavior: Clip.antiAlias,
-                            child: hotel.logoUrl != null &&
+                            child:
+                                hotel.logoUrl != null &&
                                     hotel.logoUrl!.isNotEmpty
                                 ? Image.network(
                                     hotel.logoUrl!,
@@ -726,30 +979,340 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     );
   }
 
-  Widget _buildCategoryFilterRow(
+  Future<void> _openFilterBoxSheet(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    HotelMenuState state,
+  ) async {
+    String tempCategory = state.selectedCategoryId;
+    String tempDietary = state.dietaryFilter;
+    MenuSortOption tempSort = state.sortOption;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Container(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.tune_rounded, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Filters & Sort',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          cubit.clearSearchAndFilters();
+                          Navigator.of(ctx).pop();
+                        },
+                        child: const Text('Reset All'),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    'Sort By',
+                    style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: MenuSortOption.values
+                        .map(
+                          (opt) => ChoiceChip(
+                            label: Text(opt.label),
+                            selected: tempSort == opt,
+                            onSelected: (_) =>
+                                setSheetState(() => tempSort = opt),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Dietary Preference',
+                    style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('All'),
+                        selected: tempDietary == 'ALL',
+                        onSelected: (_) =>
+                            setSheetState(() => tempDietary = 'ALL'),
+                      ),
+                      ChoiceChip(
+                        avatar: const Icon(
+                          Icons.circle,
+                          size: 10,
+                          color: Color(0xFF10B981),
+                        ),
+                        label: const Text('Pure Veg'),
+                        selected: tempDietary == 'VEG',
+                        onSelected: (_) =>
+                            setSheetState(() => tempDietary = 'VEG'),
+                      ),
+                      ChoiceChip(
+                        avatar: const Icon(
+                          Icons.circle,
+                          size: 10,
+                          color: Color(0xFFF97316),
+                        ),
+                        label: const Text('Non-Veg'),
+                        selected: tempDietary == 'NON_VEG',
+                        onSelected: (_) =>
+                            setSheetState(() => tempDietary = 'NON_VEG'),
+                      ),
+                    ],
+                  ),
+                  if (state.categories.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      'Category',
+                      style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: Text(context.tr('all')),
+                          selected: tempCategory == 'ALL',
+                          onSelected: (_) =>
+                              setSheetState(() => tempCategory = 'ALL'),
+                        ),
+                        ...state.categories.map(
+                          (cat) => ChoiceChip(
+                            label: Text(cat.name),
+                            selected: tempCategory == cat.id,
+                            onSelected: (_) =>
+                                setSheetState(() => tempCategory = cat.id),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  AppButton(
+                    label: 'Apply Filters',
+                    icon: Icons.check_rounded,
+                    onPressed: () {
+                      cubit.applyFilters(
+                        categoryId: tempCategory,
+                        dietary: tempDietary,
+                        sortOption: tempSort,
+                      );
+                      Navigator.of(ctx).pop();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPastOrdersSheet(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    HotelMenuState state,
+    PublicHotelInfo hotel,
+    String currency,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.78,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 14, 10, 14),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Color(0xFF0F172A),
+                    Color(0xFF1E3A8A),
+                    Color(0xFF1D4ED8),
+                  ],
+                ),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.history_rounded, color: Colors.white),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Past Orders (${state.hotelHistory.length})',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: _buildPastOrdersSection(
+                  context,
+                  cubit,
+                  state,
+                  hotel,
+                  currency,
+                  onBeforeOpenDetail: () => Navigator.of(ctx).pop(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchAndFilterBar(
     BuildContext context,
     HotelMenuCubit cubit,
     HotelMenuState state,
   ) {
-    return Wrap(
-      spacing: AppSpacing.xs,
+    final filterCount = state.activeFilterCount;
+    return Row(
       children: [
-        ChoiceChip(
-          label: Text(
-            '${context.tr('all')} (${state.products.length})',
+        Expanded(
+          child: TextField(
+            controller: _searchCtrl,
+            onChanged: cubit.onSearchChanged,
+            decoration: InputDecoration(
+              hintText: 'Search dishes, thali, rice...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              isDense: true,
+              filled: true,
+              fillColor: Colors.white,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: Colors.grey.shade300),
+              ),
+              suffixIcon: state.isSearching
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : (state.searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded),
+                            tooltip: 'Clear Search',
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              cubit.onSearchChanged('');
+                            },
+                          )
+                        : null),
+            ),
           ),
-          selected: state.selectedCategoryId == 'ALL',
-          onSelected: (_) => cubit.selectCategory('ALL'),
         ),
-        ...state.categories.map((cat) {
-          final count =
-              state.products.where((p) => p.categoryId == cat.id).length;
-          return ChoiceChip(
-            label: Text('${cat.name} ($count)'),
-            selected: state.selectedCategoryId == cat.id,
-            onSelected: (_) => cubit.selectCategory(cat.id),
-          );
-        }),
+        const SizedBox(width: 8),
+        InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _openFilterBoxSheet(context, cubit, state),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              gradient: filterCount > 0 ? AppColors.primaryGradient : null,
+              color: filterCount > 0 ? null : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: filterCount > 0
+                    ? Colors.transparent
+                    : Colors.grey.shade300,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.tune_rounded,
+                  size: 19,
+                  color: filterCount > 0 ? Colors.white : AppColors.primary,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  filterCount > 0 ? 'Filter ($filterCount)' : 'Filter',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: filterCount > 0
+                        ? Colors.white
+                        : AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -769,241 +1332,833 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final cols = width >= 860
-            ? 3
-            : width >= 420
-            ? 2
-            : 1;
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: cols,
-            crossAxisSpacing: AppSpacing.sm,
-            mainAxisSpacing: AppSpacing.sm,
-            mainAxisExtent: 274,
-          ),
-          itemCount: visible.length,
-          itemBuilder: (context, index) {
-            final p = visible[index];
-            final qty = state.productQtyInCart(p.id);
-            final canAddMore =
-                p.stockQuantity == null || qty < p.stockQuantity!;
-            final thumbUrl = p.thumbnailUrl;
+    final currencySymbol = currency.toUpperCase() == 'INR' ? '₹' : '$currency ';
 
-            return AppCard(
-              padding: EdgeInsets.zero,
-              onTap: () => _openProductDetail(p, state),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    height: 122,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (thumbUrl != null && thumbUrl.isNotEmpty)
-                          ClipRRect(
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(14),
-                            ),
-                            child: Image.network(
-                              thumbUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Container(
-                                color: p.isVeg
-                                    ? AppColors.successContainer
-                                    : AppColors.errorContainer,
-                                child: Icon(
-                                  p.isStarter
-                                      ? Icons.tapas_rounded
-                                      : Icons.dinner_dining_rounded,
-                                  color: p.isVeg
-                                      ? AppColors.success
-                                      : AppColors.error,
-                                  size: 38,
-                                ),
-                              ),
-                            ),
-                          )
-                        else
-                          Container(
-                            decoration: BoxDecoration(
-                              color: p.isVeg
-                                  ? AppColors.successContainer
-                                  : AppColors.errorContainer,
-                              borderRadius: const BorderRadius.vertical(
-                                top: Radius.circular(14),
-                              ),
-                            ),
-                            child: Icon(
-                              p.isStarter
-                                  ? Icons.tapas_rounded
-                                  : Icons.dinner_dining_rounded,
-                              color: p.isVeg
-                                  ? AppColors.success
-                                  : AppColors.error,
-                              size: 38,
-                            ),
-                          ),
-                        Positioned(
-                          top: 8,
-                          left: 8,
-                          child: AppStatusBadge(
-                            label: p.dietaryType,
-                            tone: p.isVeg
-                                ? AppStatusTone.success
-                                : AppStatusTone.error,
-                          ),
-                        ),
-                        if (p.images.length > 1)
-                          Positioned(
-                            bottom: 6,
-                            right: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black87,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '+${p.images.length}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+    Widget buildDishCard(MenuProduct p) {
+      final qty = state.productQtyInCart(p.id);
+      final canAddMore = p.stockQuantity == null || qty < p.stockQuantity!;
+      final thumbUrl = p.thumbnailUrl;
+      final cardAccent = p.isVeg
+          ? const Color(0xFF10B981)
+          : const Color(0xFFF97316);
+      final portionPrices = p.variants.isNotEmpty
+          ? p.variants
+                .map((v) => (p.price + v.priceDelta).clamp(0.0, 99999999.0))
+                .toList()
+          : <double>[p.price];
+      portionPrices.sort();
+      final minPrice = portionPrices.first;
+      final maxPrice = portionPrices.last;
+      String fmtNum(double n) =>
+          n == n.roundToDouble() ? n.toStringAsFixed(0) : n.toStringAsFixed(2);
+      final priceLabel = (maxPrice - minPrice).abs() > 0.01
+          ? '$currencySymbol${fmtNum(minPrice)} – $currencySymbol${fmtNum(maxPrice)}'
+          : '$currencySymbol${fmtNum(minPrice)}';
+
+      return AppCard(
+        padding: const EdgeInsets.all(10),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: qty > 0
+              ? [const Color(0xFFFFFFFF), const Color(0xFFE8F0FF)]
+              : [
+                  const Color(0xFFFFFFFF),
+                  Color.lerp(Colors.white, cardAccent, 0.08)!,
+                ],
+        ),
+        borderColor: qty > 0
+            ? AppColors.primary.withValues(alpha: 0.45)
+            : cardAccent.withValues(alpha: 0.24),
+        onTap: () => _openProductDetail(p, state),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Left: Compact dish thumbnail with photo count pill
+            Stack(
+              children: [
+                Container(
+                  width: 78,
+                  height: 78,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: p.isVeg
+                          ? const [Color(0xFFECFDF5), Color(0xFFD1FAE5)]
+                          : const [Color(0xFFFFF7ED), Color(0xFFFFEDD5)],
+                    ),
+                    border: Border.all(
+                      color: cardAccent.withValues(alpha: 0.25),
                     ),
                   ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            p.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700),
+                  clipBehavior: Clip.antiAlias,
+                  child: (thumbUrl != null && thumbUrl.isNotEmpty)
+                      ? Image.network(
+                          thumbUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Icon(
+                            p.isStarter
+                                ? Icons.tapas_rounded
+                                : Icons.dinner_dining_rounded,
+                            color: cardAccent,
+                            size: 30,
                           ),
-                          if (p.description != null &&
-                              p.description!.trim().isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              p.description!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall,
+                        )
+                      : Icon(
+                          p.isStarter
+                              ? Icons.tapas_rounded
+                              : Icons.dinner_dining_rounded,
+                          color: cardAccent,
+                          size: 30,
+                        ),
+                ),
+                if (p.images.length > 1)
+                  Positioned(
+                    bottom: 4,
+                    right: 4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black87,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '+${p.images.length}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 12),
+
+            // Middle: Veg/Non-Veg indicator, Name, Pricing & Description
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 14,
+                        height: 14,
+                        padding: const EdgeInsets.all(2.2),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: cardAccent, width: 1.4),
+                          borderRadius: BorderRadius.circular(3.5),
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: cardAccent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      if (p.variants.isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${p.variants.length} options',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
                             ),
-                          ],
-                          const Spacer(),
-                          Row(
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      if (p.showRatings && p.ratingCount > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: const Color(
+                                0xFFF59E0B,
+                              ).withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  '$currency ${p.price.toStringAsFixed(2)}',
-                                  style: Theme.of(context).textTheme.titleSmall
-                                      ?.copyWith(
-                                        color: AppColors.priceAccent,
-                                        fontWeight: FontWeight.w800,
-                                      ),
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 12,
+                                color: Color(0xFFD97706),
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                '${p.averageRating.toStringAsFixed(1)} (${p.ratingCount})',
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF92400E),
                                 ),
                               ),
-                              if (p.isDisabled)
-                                const AppStatusBadge(
-                                  label: 'Sold Out',
-                                  tone: AppStatusTone.error,
-                                )
-                              else if (qty == 0)
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 6,
-                                    ),
-                                    minimumSize: Size.zero,
-                                  ),
-                                  onPressed: () {
-                                    if (p.variants.isNotEmpty) {
-                                      _openProductDetail(p, state);
-                                    } else {
-                                      cubit.addToCart(p);
-                                    }
-                                  },
-                                  child: Text(
-                                    p.variants.isNotEmpty
-                                        ? 'Select'
-                                        : context.tr('add'),
-                                  ),
-                                )
-                              else
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.remove_circle_outline,
-                                        size: 20,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      onPressed: () =>
-                                          cubit.decrementProductInCart(p.id),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      child: Text(
-                                        '$qty',
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.titleSmall,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.add_circle_outline,
-                                        size: 20,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      onPressed: canAddMore
-                                          ? () {
-                                              if (p.variants.isNotEmpty) {
-                                                _openProductDetail(p, state);
-                                              } else {
-                                                cubit.addToCart(p);
-                                              }
-                                            }
-                                          : null,
-                                    ),
-                                  ],
-                                ),
                             ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    p.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          priceLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(
+                                color: const Color(0xFF1D4ED8),
+                                fontWeight: FontWeight.w900,
+                              ),
+                        ),
+                      ),
+                      if (p.variants.isNotEmpty) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          p.variants.map((v) => v.name).take(2).join(' / '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (p.description != null &&
+                      p.description!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      p.description!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+
+            // Right: ADD button (default qty 1) or + / count / - gradient stepper
+            if (p.isDisabled)
+              const AppStatusBadge(label: 'Sold Out', tone: AppStatusTone.error)
+            else if (qty == 0)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: AppColors.primaryGradient,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      if (p.variants.length > 1) {
+                        _showPortionPickerSheet(p, cubit, currencySymbol);
+                      } else {
+                        cubit.incrementProductInCart(p);
+                      }
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.add_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            context.tr('add').toUpperCase(),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                              letterSpacing: 0.4,
+                            ),
                           ),
                         ],
                       ),
                     ),
                   ),
-                ],
+                ),
+              )
+            else
+              Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF1E3A8A), Color(0xFF2447FF)],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      borderRadius: const BorderRadius.horizontal(
+                        left: Radius.circular(12),
+                      ),
+                      onTap: () => cubit.decrementProductInCart(p.id),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 8,
+                        ),
+                        child: Icon(
+                          Icons.remove_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        '$qty',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(12),
+                      ),
+                      onTap: canAddMore
+                          ? () {
+                              if (p.variants.length > 1) {
+                                _showPortionPickerSheet(
+                                  p,
+                                  cubit,
+                                  currencySymbol,
+                                );
+                              } else {
+                                cubit.incrementProductInCart(p);
+                              }
+                            }
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 8,
+                        ),
+                        child: Icon(
+                          Icons.add_rounded,
+                          color: canAddMore
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.4),
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            );
-          },
+          ],
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        if (width < 760) {
+          return ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: visible.length,
+            separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
+            itemBuilder: (_, index) => buildDishCard(visible[index]),
+          );
+        }
+
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: AppSpacing.sm,
+            mainAxisSpacing: AppSpacing.sm,
+            mainAxisExtent: 120,
+          ),
+          itemCount: visible.length,
+          itemBuilder: (_, index) => buildDishCard(visible[index]),
         );
       },
+    );
+  }
+
+  Widget? _buildStickyBottomBar(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    HotelMenuState state,
+  ) {
+    if (state.isLoading ||
+        state.hotel == null ||
+        state.activeSection != HotelMenuSection.menu) {
+      return null;
+    }
+    final hotel = state.hotel!;
+    final currencySymbol = hotel.currency.toUpperCase() == 'INR'
+        ? '₹'
+        : hotel.currency;
+
+    if (state.cartCount > 0) {
+      final isAddingToOrder =
+          state.addingToActiveOrder && state.activeOrder != null;
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Material(
+                color: Colors.transparent,
+                elevation: 10,
+                shadowColor: const Color(0xFF1E3A8A).withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => _openCartCheckoutSheet(context, cubit),
+                  child: Ink(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF0F172A),
+                          Color(0xFF1E3A8A),
+                          Color(0xFF2447FF),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.shopping_bag_rounded,
+                            color: Colors.white,
+                            size: 21,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${state.cartCount} ${state.cartCount == 1 ? 'Item' : 'Items'} • $currencySymbol${state.cartTotal.toStringAsFixed(2)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                isAddingToOrder
+                                    ? 'Adding to Order #${state.activeOrder!.orderNumber}'
+                                    : 'Tap to review & place order',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                isAddingToOrder ? 'Review & Add' : 'View Cart',
+                                style: const TextStyle(
+                                  color: Color(0xFF1E3A8A),
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 16,
+                                color: Color(0xFF1E3A8A),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (state.activeOrder != null) {
+      final order = state.activeOrder!;
+      return SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Material(
+                color: Colors.transparent,
+                elevation: 8,
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () {
+                    cubit.selectSection(HotelMenuSection.currentOrder);
+                    if (_scrollCtrl.hasClients) {
+                      _scrollCtrl.animateTo(
+                        0,
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                  child: Ink(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF0F172A), Color(0xFF065F46)],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: const Icon(
+                            Icons.receipt_long_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Order #${order.orderNumber} • ${order.status}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                              Text(
+                                '$currencySymbol${order.totalAmount} • Tap to track status & waiter',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: const Text(
+                            'Track Order',
+                            style: TextStyle(
+                              color: Color(0xFF065F46),
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return null;
+  }
+
+  Future<void> _openCartCheckoutSheet(
+    BuildContext context,
+    HotelMenuCubit cubit,
+  ) async {
+    String? sheetValidationError = _checkoutValidationError;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => BlocProvider.value(
+        value: cubit,
+        child: StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            return BlocBuilder<HotelMenuCubit, HotelMenuState>(
+              builder: (sheetCtx, s) {
+                final hotel = s.hotel;
+                if (hotel == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+                  ),
+                  child: Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: 620,
+                        maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.9,
+                      ),
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(24),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                14,
+                                10,
+                                14,
+                              ),
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFF0F172A),
+                                    Color(0xFF1E3A8A),
+                                    Color(0xFF2447FF),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(24),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.shopping_bag_rounded,
+                                    color: Colors.white,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      s.cartCount > 0
+                                          ? 'Your Order (${s.cartCount} ${s.cartCount == 1 ? 'item' : 'items'})'
+                                          : 'Your Cart',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 16,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      color: Colors.white,
+                                    ),
+                                    onPressed: () =>
+                                        Navigator.of(sheetCtx).pop(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Flexible(
+                              child: s.cartCount == 0
+                                  ? Padding(
+                                      padding: const EdgeInsets.all(24),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.remove_shopping_cart_outlined,
+                                            size: 46,
+                                            color: AppColors.textMuted,
+                                          ),
+                                          const SizedBox(height: 10),
+                                          const Text(
+                                            'Your cart is empty.',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 16,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 14),
+                                          AppButton(
+                                            label: 'Browse Menu',
+                                            fullWidth: false,
+                                            onPressed: () =>
+                                                Navigator.of(sheetCtx).pop(),
+                                          ),
+                                        ],
+                                      ),
+                                    )
+                                  : SingleChildScrollView(
+                                      padding: const EdgeInsets.all(
+                                        AppSpacing.md,
+                                      ),
+                                      child: _buildCheckoutCard(
+                                        sheetCtx,
+                                        cubit,
+                                        s,
+                                        hotel,
+                                        hotel.currency,
+                                        insideSheet: true,
+                                        sheetValidationError:
+                                            sheetValidationError,
+                                        onValidationChanged: (err) =>
+                                            setSheetState(
+                                              () => sheetValidationError = err,
+                                            ),
+                                        onOrderSubmitted: () {
+                                          if (Navigator.of(sheetCtx).canPop()) {
+                                            Navigator.of(sheetCtx).pop();
+                                          }
+                                        },
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -1012,27 +2167,104 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     HotelMenuCubit cubit,
     HotelMenuState state,
     PublicHotelInfo hotel,
-    String currency,
-  ) {
+    String currency, {
+    bool insideSheet = false,
+    String? sheetValidationError,
+    void Function(String? err)? onValidationChanged,
+    VoidCallback? onOrderSubmitted,
+  }) {
     final taxable = (state.cartTotal - state.couponDiscount).clamp(
       0.0,
       double.infinity,
     );
     final gstPct = hotel.gstEnabled ? hotel.gstPercentage : 0.0;
     final gstAmt = (taxable * gstPct) / 100;
-    final platformFee =
-        hotel.platformFeeEnabled ? hotel.platformFeeAmount : 0.0;
+    final platformFee = hotel.platformFeeEnabled
+        ? hotel.platformFeeAmount
+        : 0.0;
     final grandTotal = taxable + gstAmt + platformFee + state.tipAmount;
+    final validationError = insideSheet
+        ? sheetValidationError
+        : _checkoutValidationError;
 
-    return AppCard(
-      borderColor: AppColors.primary,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!insideSheet) ...[
           Text(
             'Your Order (${state.cartCount} items • $currency ${state.cartTotal.toStringAsFixed(2)})',
-            style: Theme.of(context).textTheme.titleMedium,
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
           ),
+          const SizedBox(height: AppSpacing.xs),
+        ],
+          ...state.cart.entries.map((entry) {
+            final item = entry.value;
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      children: [
+                        Text(
+                          item.product.name,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        if (item.variant != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              item.variant!.name,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    '₹${item.lineTotal.toStringAsFixed(2)}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    icon: const Icon(Icons.remove_circle_outline, size: 18),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => cubit.decrementCartItemByKey(entry.key),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      '${item.qty}',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline, size: 18),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => cubit.incrementCartItemByKey(entry.key),
+                  ),
+                ],
+              ),
+            );
+          }),
+          const Divider(height: 16),
           if (!state.addingToActiveOrder) ...[
             const SizedBox(height: AppSpacing.sm),
             AppTextField(
@@ -1167,6 +2399,39 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
               ],
             ),
           ),
+          if (validationError != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppColors.error.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: AppColors.error,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      validationError,
+                      style: const TextStyle(
+                        color: AppColors.error,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: AppSpacing.md),
           AppButton(
             label: state.submittingOrder
@@ -1177,38 +2442,102 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
             icon: Icons.check_circle_outline,
             onPressed: state.submittingOrder
                 ? null
-                : () => _submitOrder(cubit, state),
+                : () => _submitOrder(
+                    cubit,
+                    state,
+                    onOrderSubmitted: onOrderSubmitted,
+                    onValidationChanged: onValidationChanged,
+                  ),
           ),
         ],
+    );
+    if (insideSheet) return body;
+    return AppCard(borderColor: AppColors.primary, child: body);
+  }
+
+  Future<void> _openPastOrderDetail(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    HotelHistoryEntry entry,
+    PublicHotelInfo hotel,
+  ) async {
+    final loaded = await cubit.fetchOrderDetail(
+      entry.orderId,
+      orderNumber: entry.orderNumber,
+    );
+    if (loaded == null || !context.mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _PastOrderDetailSheet(
+        initialOrder: loaded,
+        hotelName: hotel.name,
+        tableLabel: entry.tableLabel,
+        onRateItem: (order, item, rating, review) => cubit.rateProductInOrder(
+          order: order,
+          productId: item.productId,
+          rating: rating,
+          review: review,
+        ),
+        onPayNow: () {
+          Navigator.of(context).pop();
+          _payOrder(
+            hotel: hotel,
+            orderId: loaded.id,
+            orderNumber: loaded.orderNumber,
+            totalAmount: loaded.totalAmount,
+          );
+        },
       ),
     );
   }
 
   Widget _buildPastOrdersSection(
     BuildContext context,
+    HotelMenuCubit cubit,
     HotelMenuState state,
     PublicHotelInfo hotel,
-    String currency,
-  ) {
+    String currency, {
+    VoidCallback? onBeforeOpenDetail,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: AppSpacing.lg),
         Text(
           'Past Orders at ${hotel.name}',
-          style: Theme.of(context).textTheme.titleMedium,
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Tap any order to view items & rate dishes (1–5 ★)',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: AppSpacing.sm),
         ...state.hotelHistory.map(
           (h) => Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.xs),
             child: AppCard(
+              onTap: () {
+                onBeforeOpenDetail?.call();
+                _openPastOrderDetail(context, cubit, h, hotel);
+              },
               child: ListTile(
-                title: Text('#${h.orderNumber} • ${h.tableLabel}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  '#${h.orderNumber} • ${h.tableLabel}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('$currency ${h.totalAmount}'),
+                    Text(
+                      '$currency ${h.totalAmount} • Tap for details & rate ★',
+                    ),
                     if (h.createdAt != null && h.createdAt!.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       OrderDateTimeBadge(timestamp: h.createdAt, compact: true),
@@ -1216,9 +2545,16 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                   ],
                 ),
                 trailing: h.isPaid
-                    ? const AppStatusBadge(
-                        label: 'PAID',
-                        tone: AppStatusTone.success,
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AppStatusBadge(
+                            label: 'PAID',
+                            tone: AppStatusTone.success,
+                          ),
+                          SizedBox(width: 4),
+                          Icon(Icons.chevron_right_rounded),
+                        ],
                       )
                     : AppButton(
                         label: 'Pay Now',
@@ -1411,6 +2747,410 @@ class _CheckoutBillRow extends StatelessWidget {
         children: [
           Text(label, style: style),
           Text(value, style: style),
+        ],
+      ),
+    );
+  }
+}
+
+typedef _RateItemCallback =
+    Future<CustomerOrder?> Function(
+      CustomerOrder order,
+      CustomerOrderItem item,
+      int rating,
+      String? review,
+    );
+
+class _PastOrderDetailSheet extends StatefulWidget {
+  const _PastOrderDetailSheet({
+    required this.initialOrder,
+    required this.hotelName,
+    required this.tableLabel,
+    required this.onRateItem,
+    required this.onPayNow,
+  });
+
+  final CustomerOrder initialOrder;
+  final String hotelName;
+  final String tableLabel;
+  final _RateItemCallback onRateItem;
+  final VoidCallback onPayNow;
+
+  @override
+  State<_PastOrderDetailSheet> createState() => _PastOrderDetailSheetState();
+}
+
+class _PastOrderDetailSheetState extends State<_PastOrderDetailSheet> {
+  late CustomerOrder _order;
+
+  @override
+  void initState() {
+    super.initState();
+    _order = widget.initialOrder;
+  }
+
+  Future<void> _openRatingDialog(CustomerOrderItem item) async {
+    int selectedStars = 5;
+    final reviewCtrl = TextEditingController();
+    bool submitting = false;
+
+    final updated = await showDialog<CustomerOrder?>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Rate ${item.productName}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'How was this dish? Tap 1 to 5 stars.',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(5, (i) {
+                  final star = i + 1;
+                  return IconButton(
+                    icon: Icon(
+                      star <= selectedStars
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded,
+                      color: const Color(0xFFF59E0B),
+                      size: 36,
+                    ),
+                    onPressed: () => setDialogState(() => selectedStars = star),
+                  );
+                }),
+              ),
+              Text(
+                '$selectedStars / 5 Stars',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFD97706),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AppTextField(
+                controller: reviewCtrl,
+                label: 'Review (optional)',
+                maxLines: 2,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            AppButton(
+              label: submitting ? 'Saving...' : 'Submit $selectedStars ★',
+              fullWidth: false,
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      setDialogState(() => submitting = true);
+                      final res = await widget.onRateItem(
+                        _order,
+                        item,
+                        selectedStars,
+                        reviewCtrl.text.trim(),
+                      );
+                      if (ctx.mounted) Navigator.of(ctx).pop(res);
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    reviewCtrl.dispose();
+    if (updated != null && mounted) {
+      setState(() => _order = updated);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final timestamp = _order.createdAt ?? _order.updatedAt;
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  Color(0xFF0F172A),
+                  Color(0xFF1E3A8A),
+                  Color(0xFF1D4ED8),
+                ],
+              ),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Order #${_order.orderNumber} • ${widget.tableLabel}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${widget.hotelName} • ${_order.status}',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: Colors.white),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (timestamp != null && timestamp.isNotEmpty) ...[
+                    OrderDateTimeBadge(timestamp: timestamp, compact: true),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  if (_order.waiter != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [
+                            Color(0xFF0F172A),
+                            Color(0xFF1E3A8A),
+                            Color(0xFF1D4ED8),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 22,
+                            backgroundColor: Colors.white.withValues(alpha: 0.2),
+                            backgroundImage:
+                                (_order.waiter!.photoUrl != null &&
+                                    _order.waiter!.photoUrl!.isNotEmpty)
+                                ? NetworkImage(_order.waiter!.photoUrl!)
+                                : null,
+                            child:
+                                (_order.waiter!.photoUrl == null ||
+                                    _order.waiter!.photoUrl!.isEmpty)
+                                ? Text(
+                                    _order.waiter!.name.isNotEmpty
+                                        ? _order.waiter!.name[0].toUpperCase()
+                                        : 'W',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'ASSIGNED WAITER',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  _order.waiter!.name,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if (_order.waiter!.phone.isNotEmpty)
+                                  Text(
+                                    _order.waiter!.phone,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (_order.waiter!.phone.isNotEmpty)
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF10B981),
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: () => launchExternalContact(
+                                context,
+                                uriString: 'tel:${_order.waiter!.phone}',
+                                displayValue: _order.waiter!.phone,
+                              ),
+                              icon: const Icon(Icons.call_rounded, size: 16),
+                              label: const Text('Call'),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  Text(
+                    'Ordered Dishes (${_order.items.length})',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  ..._order.items.map((item) {
+                    final ratedScore = item.productId.isNotEmpty
+                        ? _order.productRatings[item.productId]
+                        : null;
+                    final canRate =
+                        _order.canRateItems &&
+                        item.productId.isNotEmpty &&
+                        ratedScore == null;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: AppCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${item.quantity} × ${item.productName}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '₹${item.lineTotal}',
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (ratedScore != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      size: 14,
+                                      color: Color(0xFFD97706),
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      'Rated $ratedScore/5',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF92400E),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (canRate)
+                              FilledButton.tonalIcon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFFEF3C7),
+                                  foregroundColor: const Color(0xFF92400E),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                onPressed: () => _openRatingDialog(item),
+                                icon: const Icon(
+                                  Icons.star_rounded,
+                                  size: 16,
+                                  color: Color(0xFFD97706),
+                                ),
+                                label: const Text(
+                                  'Rate',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  if (!_order.canRateItems && !_order.isCancelled)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Ratings unlock once your order is Served or Paid.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  const Divider(height: 20),
+                  _CheckoutBillRow(
+                    'Grand Total',
+                    '₹${_order.totalAmount}',
+                    bold: true,
+                  ),
+                  if (!_order.isPaid && !_order.isCancelled) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    AppButton(
+                      label: 'Pay Now • ₹${_order.totalAmount}',
+                      icon: Icons.payments_outlined,
+                      onPressed: widget.onPayNow,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

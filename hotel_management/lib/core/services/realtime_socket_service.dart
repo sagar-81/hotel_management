@@ -13,6 +13,7 @@ class RealtimeSocketService {
 
   static io.Socket? _socket;
   static String? _joinedHotelId;
+  static String? _connectedToken;
   static final Set<String> _joinedOrderIds = <String>{};
 
   static final StreamController<Map<String, dynamic>> _stockController =
@@ -23,6 +24,8 @@ class RealtimeSocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   static final StreamController<Map<String, dynamic>> _orderUpdatedController =
       StreamController<Map<String, dynamic>>.broadcast();
+  static final StreamController<Map<String, dynamic>> _pendingCountController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   static Stream<Map<String, dynamic>> get stockUpdates =>
       _stockController.stream;
@@ -32,6 +35,8 @@ class RealtimeSocketService {
       _orderStatusController.stream;
   static Stream<Map<String, dynamic>> get orderUpdated =>
       _orderUpdatedController.stream;
+  static Stream<Map<String, dynamic>> get pendingOrderCountUpdates =>
+      _pendingCountController.stream;
 
   static String _socketOrigin() {
     final apiBase = sl<EnvConfig>().apiBaseUrl;
@@ -70,16 +75,19 @@ class RealtimeSocketService {
       _joinedHotelId = hotelId;
     }
 
-    if (_socket != null && _socket!.connected) {
-      _emitJoins();
-      return;
-    }
-
     String? token;
     try {
       token = await sl<AuthStorageService>().getAccessToken();
     } catch (_) {}
 
+    if (_socket != null &&
+        _socket!.connected &&
+        _connectedToken == token) {
+      _emitJoins();
+      return;
+    }
+
+    _connectedToken = token;
     final origin = _socketOrigin();
     _socket?.dispose();
     _socket = io.io(
@@ -116,6 +124,12 @@ class RealtimeSocketService {
     _socket!.on('order:updated', (data) {
       if (data is Map) {
         _orderUpdatedController.add(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket!.on('order:pending_count', (data) {
+      if (data is Map) {
+        _pendingCountController.add(Map<String, dynamic>.from(data));
       }
     });
   }

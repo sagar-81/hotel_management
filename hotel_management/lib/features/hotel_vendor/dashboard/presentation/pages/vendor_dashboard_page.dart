@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
+import 'package:hotel_management/core/services/realtime_socket_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
@@ -44,11 +47,51 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
   List<Map<String, dynamic>> _tables = [];
   String _tableRange = 'today';
   DateTime? _tableCustomDate;
+  StreamSubscription<Map<String, dynamic>>? _orderCreatedSub;
+  StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
+  StreamSubscription<Map<String, dynamic>>? _orderUpdatedSub;
 
   @override
   void initState() {
     super.initState();
     _loadAll();
+    RealtimeSocketService.connect();
+    _orderCreatedSub = RealtimeSocketService.orderCreated.listen(
+      (_) => _refreshQuietly(),
+    );
+    _orderStatusSub = RealtimeSocketService.orderStatusUpdated.listen(
+      (_) => _refreshQuietly(),
+    );
+    _orderUpdatedSub = RealtimeSocketService.orderUpdated.listen(
+      (_) => _refreshQuietly(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _orderCreatedSub?.cancel();
+    _orderStatusSub?.cancel();
+    _orderUpdatedSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshQuietly() async {
+    try {
+      final results = await Future.wait([
+        _api.get<Map<String, dynamic>>(ApiEndpoints.vendorDashboard),
+        _fetchOrders(),
+        _fetchTableAnalytics(),
+      ]);
+      if (!mounted) return;
+      final dashData = results[0].data?['data'] as Map<String, dynamic>? ?? {};
+      final stats =
+          dashData['orderStats'] as Map<String, dynamic>? ??
+          dashData['stats'] as Map<String, dynamic>? ??
+          dashData;
+      setState(() => _stats = stats);
+    } catch (_) {
+      // Keep current dashboard metrics visible if silent refresh fails
+    }
   }
 
   Future<void> _loadAll() async {
@@ -64,7 +107,10 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
       ]);
       if (!mounted) return;
       final dashData = results[0].data?['data'] as Map<String, dynamic>? ?? {};
-      final stats = dashData['stats'] as Map<String, dynamic>? ?? dashData;
+      final stats =
+          dashData['orderStats'] as Map<String, dynamic>? ??
+          dashData['stats'] as Map<String, dynamic>? ??
+          dashData;
       setState(() {
         _stats = stats;
         _isLoading = false;
@@ -90,9 +136,8 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
         },
       },
     );
-    final list =
-        (res.data?['data'] as List<dynamic>? ?? [])
-            .cast<Map<String, dynamic>>();
+    final list = (res.data?['data'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
     if (mounted) setState(() => _orders = list);
     return res;
   }
@@ -109,8 +154,8 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
       },
     );
     final data = res.data?['data'] as Map<String, dynamic>? ?? {};
-    final tables =
-        (data['tables'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+    final tables = (data['tables'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
     if (mounted) {
       setState(() {
         _topTable = data['topTable'] as Map<String, dynamic>?;
@@ -168,10 +213,12 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
     final activeTables = _stats['activeTables'] ?? totalTables;
     final todaySales = (_stats['todaySales'] ?? '0.00').toString();
     final yesterdaySales = (_stats['yesterdaySales'] ?? '0.00').toString();
+    final totalSales = (_stats['totalSales'] ?? todaySales).toString();
     final todayOrders = _stats['todayOrders'] ?? 0;
     final yesterdayOrders = _stats['yesterdayOrders'] ?? 0;
     final cancelledToday = _stats['cancelledToday'] ?? 0;
     final paidToday = _stats['paidToday'] ?? 0;
+    final totalPaidOrders = _stats['totalPaidOrders'] ?? paidToday;
     final pending = _stats['pending'] ?? 0;
     final preparing = _stats['preparing'] ?? 0;
     final ready = _stats['ready'] ?? 0;
@@ -245,65 +292,91 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
                         : constraints.maxWidth >= 560
                         ? 2
                         : 1;
-                    return GridView.count(
-                      crossAxisCount: cols,
+                    return GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: AppSpacing.md,
-                      crossAxisSpacing: AppSpacing.md,
-                      childAspectRatio: cols == 1 ? 2.8 : 2.1,
-                      children: [
-                        _KpiCard(
-                          title: 'Total Tables',
-                          value: '$totalTables',
-                          subtitle: '$activeTables active tables',
-                          icon: Icons.table_restaurant_outlined,
-                          color: AppColors.primary,
-                          onTap: () =>
-                              widget.onNavigate(AppRoutes.vendorTablesQr),
-                        ),
-                        _KpiCard(
-                          title: 'Today Revenue',
-                          value: '₹$todaySales',
-                          subtitle: '$paidToday paid • $cancelledToday cancelled',
-                          icon: Icons.currency_rupee,
-                          color: AppColors.success,
-                          onTap: () =>
-                              widget.onNavigate(AppRoutes.vendorPayments),
-                        ),
-                        _KpiCard(
-                          title: 'Yesterday Revenue',
-                          value: '₹$yesterdaySales',
-                          subtitle: '$yesterdayOrders orders yesterday',
-                          icon: Icons.history,
-                          color: AppColors.info,
-                        ),
-                        _KpiCard(
-                          title: 'Today Orders',
-                          value: '$todayOrders',
-                          subtitle: '$pending pending • $preparing preparing',
-                          icon: Icons.receipt_long_outlined,
-                          color: AppColors.warning,
-                          onTap: () =>
-                              widget.onNavigate(AppRoutes.vendorOrders),
-                        ),
-                        _KpiCard(
-                          title: 'Yesterday Orders',
-                          value: '$yesterdayOrders',
-                          subtitle: 'Completed & historical',
-                          icon: Icons.event_available_outlined,
-                          color: AppColors.textSecondary,
-                        ),
-                        _KpiCard(
-                          title: 'Ready to Serve',
-                          value: '$ready',
-                          subtitle: 'Live kitchen queue',
-                          icon: Icons.kitchen_outlined,
-                          color: AppColors.primaryDark,
-                          onTap: () =>
-                              widget.onNavigate(AppRoutes.vendorOrders),
-                        ),
-                      ],
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        mainAxisSpacing: AppSpacing.md,
+                        crossAxisSpacing: AppSpacing.md,
+                        mainAxisExtent: 152,
+                      ),
+                      itemCount: 6,
+                      itemBuilder: (context, index) {
+                        final cards = [
+                          _KpiCard(
+                            title: 'Total Tables',
+                            value: '$totalTables',
+                            subtitle: '$activeTables active tables',
+                            icon: Icons.table_restaurant_rounded,
+                            gradientColors: const [
+                              Color(0xFF2563EB),
+                              Color(0xFF1E40AF),
+                            ],
+                            onTap: () => widget.onNavigate(
+                              AppRoutes.vendorTableAnalytics,
+                            ),
+                          ),
+                          _KpiCard(
+                            title: 'Today Revenue',
+                            value: '₹$todaySales',
+                            subtitle:
+                                '$paidToday paid • $cancelledToday cancelled • All-time: ₹$totalSales ($totalPaidOrders)',
+                            icon: Icons.currency_rupee_rounded,
+                            gradientColors: const [
+                              Color(0xFF059669),
+                              Color(0xFF0D9488),
+                            ],
+                            onTap: () =>
+                                widget.onNavigate(AppRoutes.vendorPayments),
+                          ),
+                          _KpiCard(
+                            title: 'Yesterday Revenue',
+                            value: '₹$yesterdaySales',
+                            subtitle: '$yesterdayOrders orders yesterday',
+                            icon: Icons.trending_up_rounded,
+                            gradientColors: const [
+                              Color(0xFF4F46E5),
+                              Color(0xFF7C3AED),
+                            ],
+                          ),
+                          _KpiCard(
+                            title: 'Today Orders',
+                            value: '$todayOrders',
+                            subtitle: '$pending pending • $preparing preparing',
+                            icon: Icons.receipt_long_rounded,
+                            gradientColors: const [
+                              Color(0xFFD97706),
+                              Color(0xFFEA580C),
+                            ],
+                            onTap: () =>
+                                widget.onNavigate(AppRoutes.vendorOrders),
+                          ),
+                          _KpiCard(
+                            title: 'Yesterday Orders',
+                            value: '$yesterdayOrders',
+                            subtitle: 'Completed & historical',
+                            icon: Icons.event_available_rounded,
+                            gradientColors: const [
+                              Color(0xFF0284C7),
+                              Color(0xFF0891B2),
+                            ],
+                          ),
+                          _KpiCard(
+                            title: 'Ready to Serve',
+                            value: '$ready',
+                            subtitle: 'Live kitchen queue',
+                            icon: Icons.room_service_rounded,
+                            gradientColors: const [
+                              Color(0xFFDB2777),
+                              Color(0xFF9333EA),
+                            ],
+                            onTap: () =>
+                                widget.onNavigate(AppRoutes.vendorOrders),
+                          ),
+                        ];
+                        return cards[index];
+                      },
                     );
                   },
                 ),
@@ -534,7 +607,7 @@ class _KpiCard extends StatelessWidget {
     required this.value,
     required this.subtitle,
     required this.icon,
-    required this.color,
+    required this.gradientColors,
     this.onTap,
   });
 
@@ -542,50 +615,121 @@ class _KpiCard extends StatelessWidget {
   final String value;
   final String subtitle;
   final IconData icon;
-  final Color color;
+  final List<Color> gradientColors;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return AppCard(
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: color, size: 20),
+    final baseColor = gradientColors.first;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: gradientColors,
+            ),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: baseColor.withValues(alpha: 0.28),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  title,
-                  style: textTheme.labelLarge?.copyWith(
-                    color: AppColors.textSecondary,
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            children: [
+              Positioned(
+                right: -18,
+                top: -18,
+                child: Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.12),
                   ),
-                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Positioned(
+                right: 14,
+                bottom: -24,
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(icon, color: Colors.white, size: 20),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: textTheme.labelLarge?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.92),
+                              fontWeight: FontWeight.w700,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (onTap != null)
+                          Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            size: 13,
+                            color: Colors.white.withValues(alpha: 0.75),
+                          ),
+                      ],
+                    ),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.headlineMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          Text(
-            value,
-            style: textTheme.headlineMedium?.copyWith(color: color),
-          ),
-          Text(
-            subtitle,
-            style: textTheme.bodySmall,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -30,6 +30,7 @@ abstract final class AppRoutes {
   static const String vendorSupport = '/vendor/support';
   static const String vendorNotifications = '/vendor/notifications';
   static const String vendorTableAnalytics = '/vendor/table-analytics';
+  static const String vendorWaiters = '/vendor/waiters';
 
   // Super Admin routes
   static const String adminDashboard = '/admin/dashboard';

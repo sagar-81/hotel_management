@@ -3,6 +3,17 @@ import 'package:hotel_management/features/customer/hotel_menu/data/models/hotel_
 
 enum HotelMenuSection { menu, currentOrder, pastOrders }
 
+enum MenuSortOption {
+  recommended('Default', ''),
+  topRated('Top Rated ★', 'rating_desc'),
+  priceLowToHigh('Price: Low → High', 'price_asc'),
+  priceHighToLow('Price: High → Low', 'price_desc');
+
+  const MenuSortOption(this.label, this.apiValue);
+  final String label;
+  final String apiValue;
+}
+
 class HotelMenuState extends Equatable {
   const HotelMenuState({
     this.isLoading = true,
@@ -11,6 +22,18 @@ class HotelMenuState extends Equatable {
     this.table,
     this.categories = const [],
     this.products = const [],
+    this.searchResults,
+    this.isSearching = false,
+    this.isLoadingMore = false,
+    this.baseCurrentPage = 1,
+    this.baseTotalProducts = 0,
+    this.baseHasMore = false,
+    this.searchCurrentPage = 1,
+    this.searchTotalProducts = 0,
+    this.searchHasMore = false,
+    this.searchQuery = '',
+    this.dietaryFilter = 'ALL',
+    this.sortOption = MenuSortOption.recommended,
     this.faqs = const [],
     this.selectedCategoryId = 'ALL',
     this.activeSection = HotelMenuSection.menu,
@@ -34,6 +57,18 @@ class HotelMenuState extends Equatable {
   final PublicTableInfo? table;
   final List<MenuCategory> categories;
   final List<MenuProduct> products;
+  final List<MenuProduct>? searchResults;
+  final bool isSearching;
+  final bool isLoadingMore;
+  final int baseCurrentPage;
+  final int baseTotalProducts;
+  final bool baseHasMore;
+  final int searchCurrentPage;
+  final int searchTotalProducts;
+  final bool searchHasMore;
+  final String searchQuery;
+  final String dietaryFilter;
+  final MenuSortOption sortOption;
   final List<HotelFaqItem> faqs;
   final String selectedCategoryId;
   final HotelMenuSection activeSection;
@@ -53,10 +88,66 @@ class HotelMenuState extends Equatable {
   int get cartCount => cart.values.fold(0, (sum, e) => sum + e.qty);
   double get cartTotal => cart.values.fold(0.0, (sum, e) => sum + e.lineTotal);
   double get couponDiscount => appliedCoupon?.discountAmount ?? 0.0;
+  bool get hasMoreVisibleProducts =>
+      searchResults != null ? searchHasMore : baseHasMore;
+  int get activeFilterCount {
+    var count = 0;
+    if (selectedCategoryId != 'ALL') count++;
+    if (dietaryFilter != 'ALL') count++;
+    if (sortOption != MenuSortOption.recommended) count++;
+    return count;
+  }
 
-  List<MenuProduct> get visibleProducts => selectedCategoryId == 'ALL'
-      ? products
-      : products.where((p) => p.categoryId == selectedCategoryId).toList();
+  double _effectiveMinPrice(MenuProduct p) {
+    if (p.variants.isEmpty) return p.price;
+    final prices = p.variants
+        .map((v) => (p.price + v.priceDelta).clamp(0.0, 99999999.0))
+        .toList()
+      ..sort();
+    return prices.first;
+  }
+
+  List<MenuProduct> get visibleProducts {
+    final source = searchResults ?? products;
+    final q = searchQuery.trim().toLowerCase();
+    final filtered = source.where((p) {
+      if (selectedCategoryId != 'ALL' && p.categoryId != selectedCategoryId) {
+        return false;
+      }
+      if (dietaryFilter == 'VEG' && !p.isVeg) return false;
+      if (dietaryFilter == 'NON_VEG' && p.isVeg) return false;
+      if (q.isNotEmpty) {
+        final nameMatch = p.name.toLowerCase().contains(q);
+        final descMatch = (p.description ?? '').toLowerCase().contains(q);
+        final rawIngs =
+            (p.raw['ingredients'] as List<dynamic>? ?? const [])
+                .map((e) => e.toString().toLowerCase())
+                .join(' ');
+        if (!nameMatch && !descMatch && !rawIngs.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    switch (sortOption) {
+      case MenuSortOption.recommended:
+        break;
+      case MenuSortOption.priceLowToHigh:
+        filtered.sort(
+          (a, b) => _effectiveMinPrice(a).compareTo(_effectiveMinPrice(b)),
+        );
+      case MenuSortOption.priceHighToLow:
+        filtered.sort(
+          (a, b) => _effectiveMinPrice(b).compareTo(_effectiveMinPrice(a)),
+        );
+      case MenuSortOption.topRated:
+        filtered.sort((a, b) {
+          final byAvg = b.averageRating.compareTo(a.averageRating);
+          if (byAvg != 0) return byAvg;
+          return b.ratingCount.compareTo(a.ratingCount);
+        });
+    }
+    return filtered;
+  }
 
   int productQtyInCart(String productId) => cart.values.fold(
     0,
@@ -72,6 +163,19 @@ class HotelMenuState extends Equatable {
     bool clearTable = false,
     List<MenuCategory>? categories,
     List<MenuProduct>? products,
+    List<MenuProduct>? searchResults,
+    bool clearSearchResults = false,
+    bool? isSearching,
+    bool? isLoadingMore,
+    int? baseCurrentPage,
+    int? baseTotalProducts,
+    bool? baseHasMore,
+    int? searchCurrentPage,
+    int? searchTotalProducts,
+    bool? searchHasMore,
+    String? searchQuery,
+    String? dietaryFilter,
+    MenuSortOption? sortOption,
     List<HotelFaqItem>? faqs,
     String? selectedCategoryId,
     HotelMenuSection? activeSection,
@@ -98,6 +202,19 @@ class HotelMenuState extends Equatable {
       table: clearTable ? null : (table ?? this.table),
       categories: categories ?? this.categories,
       products: products ?? this.products,
+      searchResults:
+          clearSearchResults ? null : (searchResults ?? this.searchResults),
+      isSearching: isSearching ?? this.isSearching,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      baseCurrentPage: baseCurrentPage ?? this.baseCurrentPage,
+      baseTotalProducts: baseTotalProducts ?? this.baseTotalProducts,
+      baseHasMore: baseHasMore ?? this.baseHasMore,
+      searchCurrentPage: searchCurrentPage ?? this.searchCurrentPage,
+      searchTotalProducts: searchTotalProducts ?? this.searchTotalProducts,
+      searchHasMore: searchHasMore ?? this.searchHasMore,
+      searchQuery: searchQuery ?? this.searchQuery,
+      dietaryFilter: dietaryFilter ?? this.dietaryFilter,
+      sortOption: sortOption ?? this.sortOption,
       faqs: faqs ?? this.faqs,
       selectedCategoryId: selectedCategoryId ?? this.selectedCategoryId,
       activeSection: activeSection ?? this.activeSection,
@@ -124,6 +241,18 @@ class HotelMenuState extends Equatable {
     table,
     categories,
     products,
+    searchResults,
+    isSearching,
+    isLoadingMore,
+    baseCurrentPage,
+    baseTotalProducts,
+    baseHasMore,
+    searchCurrentPage,
+    searchTotalProducts,
+    searchHasMore,
+    searchQuery,
+    dietaryFilter,
+    sortOption,
     faqs,
     selectedCategoryId,
     activeSection,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/utils/external_launcher.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 import 'package:hotel_management/features/customer/hotel_menu/data/models/hotel_menu_models.dart';
@@ -61,17 +62,31 @@ class OrderProgressCard extends StatelessWidget {
       ('Served', Icons.verified_rounded),
     ];
 
+    final Gradient cardGradient = isCancelled
+        ? const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFFFFFF), Color(0xFFFFECEE)],
+          )
+        : isPaid
+        ? const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFFFFFF), Color(0xFFDCFCE7)],
+          )
+        : const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFFFFFF), Color(0xFFE0ECFF)],
+          );
+
     return AppCard(
       borderColor: isCancelled
           ? AppColors.error
           : isPaid
           ? AppColors.success
-          : AppColors.primary,
-      backgroundColor: isCancelled
-          ? AppColors.errorContainer
-          : isPaid
-          ? AppColors.successContainer
-          : AppColors.primaryContainer.withValues(alpha: 0.45),
+          : AppColors.primary.withValues(alpha: 0.45),
+      gradient: cardGradient,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -168,21 +183,54 @@ class OrderProgressCard extends StatelessWidget {
               }),
             ),
           ],
+          if (order.waiter != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            _AssignedWaiterCard(waiter: order.waiter!),
+          ],
           if (order.items.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.sm),
             const Divider(height: 1),
             const SizedBox(height: AppSpacing.xs),
-            ...order.items.map(
-              (item) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
+            ...order.items.map((item) {
+              final rawName = item.productName;
+              final match = RegExp(r'^(.*)\s\(([^)]+)\)$').firstMatch(rawName);
+              final dishName = match != null ? match.group(1)! : rawName;
+              final portionTag = match?.group(2);
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2.5),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Expanded(
-                      child: Text(
-                        '${item.quantity} × ${item.productName}',
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        children: [
+                          Text(
+                            '${item.quantity} × $dishName',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          if (portionTag != null && portionTag.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                portionTag.toUpperCase(),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     Text(
@@ -193,8 +241,8 @@ class OrderProgressCard extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-            ),
+              );
+            }),
             const Divider(height: 12),
             _BillLine(label: 'Item Subtotal', value: '₹${order.subtotalAmount}'),
             if (discountAmt > 0)
@@ -290,22 +338,40 @@ class OrderProgressCard extends StatelessWidget {
                   const SizedBox(width: 10),
                 ],
                 Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.success,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFF059669), Color(0xFF0D9488)],
                       ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF059669).withValues(alpha: 0.3),
+                          blurRadius: 12,
+                          offset: const Offset(0, 5),
+                        ),
+                      ],
                     ),
-                    onPressed: onPayNow,
-                    icon: const Icon(Icons.qr_code_scanner_rounded),
-                    label: Text(
-                      'Pay Now • ₹$total',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: onPayNow,
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                      label: Text(
+                        'Pay Now • ₹$total',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                        ),
                       ),
                     ),
                   ),
@@ -350,6 +416,149 @@ class _BillLine extends StatelessWidget {
               color: valueColor,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AssignedWaiterCard extends StatelessWidget {
+  const _AssignedWaiterCard({required this.waiter});
+
+  final AssignedWaiter waiter;
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = waiter.photoUrl ?? '';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF1D4ED8)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E3A8A).withValues(alpha: 0.28),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.2),
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: photo.isNotEmpty
+                ? Image.network(
+                    photo,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Center(
+                      child: Text(
+                        waiter.name.isNotEmpty
+                            ? waiter.name[0].toUpperCase()
+                            : 'W',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 20,
+                        ),
+                      ),
+                    ),
+                  )
+                : Center(
+                    child: Text(
+                      waiter.name.isNotEmpty
+                          ? waiter.name[0].toUpperCase()
+                          : 'W',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 20,
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    'YOUR ASSIGNED WAITER',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  waiter.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+                if (waiter.phone.isNotEmpty)
+                  Text(
+                    waiter.phone,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (waiter.phone.isNotEmpty)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () => launchExternalContact(
+                context,
+                uriString: 'tel:${waiter.phone}',
+                displayValue: waiter.phone,
+              ),
+              icon: const Icon(Icons.call_rounded, size: 17),
+              label: const Text(
+                'Call',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
         ],
       ),
     );

@@ -14,6 +14,7 @@ import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/core/widgets/multi_image_picker_section.dart';
 import 'package:hotel_management/core/utils/external_launcher.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
+import 'package:hotel_management/features/hotel_vendor/kitchen_staff/presentation/widgets/kitchen_staff_section.dart';
 
 class VendorSettingsPage extends StatefulWidget {
   const VendorSettingsPage({
@@ -508,6 +509,8 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               _buildBillingSettingsCard(textTheme),
               const SizedBox(height: AppSpacing.md),
               _buildCouponsCard(textTheme),
+              const SizedBox(height: AppSpacing.md),
+              const KitchenStaffSection(),
               const SizedBox(height: AppSpacing.lg),
               AppButton(
                 label: 'Sign Out',

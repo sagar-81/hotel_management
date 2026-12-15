@@ -7,6 +7,7 @@ import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/kot_print_service.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
 import 'package:hotel_management/core/services/voice_alert_service.dart';
+import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
@@ -15,6 +16,11 @@ import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
+import 'package:hotel_management/core/utils/external_launcher.dart';
+import 'package:hotel_management/features/hotel_vendor/kitchen_staff/data/models/kitchen_staff_member.dart';
+import 'package:hotel_management/features/hotel_vendor/kitchen_staff/presentation/widgets/kitchen_staff_section.dart';
+import 'package:hotel_management/features/hotel_vendor/waiters/data/models/waiter_member.dart';
+import 'package:hotel_management/features/hotel_vendor/waiters/presentation/pages/vendor_waiters_page.dart';
 
 /// Kitchen & Vendor Orders page with AI Voice announcements, KOT auto-print,
 /// live status updates, and Paid/Unpaid visibility.
@@ -31,6 +37,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   bool _isLoading = true;
   String? _error;
   List<Map<String, dynamic>> _orders = [];
+  List<WaiterMember> _waiters = [];
   String? _statusFilter;
   String _dateFilter = 'all';
   DateTime? _customDate;
@@ -52,7 +59,10 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
         _announcedOrderIds.add(id);
         final speech = event['voiceAnnouncement']?.toString() ?? '';
         if (_aiVoiceEnabled && speech.isNotEmpty) {
-          await VoiceAlertService.announceNewOrder(speech);
+          await VoiceAlertService.playRingAndAnnounce(
+            orderId: id,
+            message: speech,
+          );
         }
         if (_autoPrintKot && mounted) {
           await _printKot(id, autoPrint: true);
@@ -91,7 +101,22 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
         }).toList();
       });
     });
+    _loadWaiters();
     _loadOrders(initial: true);
+  }
+
+  Future<void> _loadWaiters() async {
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        ApiEndpoints.vendorWaiters,
+      );
+      final list = (res.data?['data'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(WaiterMember.fromJson)
+          .where((w) => w.isActive)
+          .toList();
+      if (mounted) setState(() => _waiters = list);
+    } catch (_) {}
   }
 
   @override
@@ -407,17 +432,177 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     }
   }
 
-  Future<void> _updateStatus(String orderId, String nextStatus) async {
+  Future<void> _updateStatus(
+    String orderId,
+    String nextStatus, {
+    Map<String, dynamic>? order,
+  }) async {
+    String? chosenWaiterId;
+    final currentStatus = (order?['status']?.toString() ?? '').toUpperCase();
+    final hasWaiter = order?['waiter'] != null;
+    if (currentStatus == 'PENDING' &&
+        (nextStatus == 'PREPARING' || nextStatus == 'ACCEPTED') &&
+        !hasWaiter &&
+        _waiters.isNotEmpty) {
+      final picked = await _pickWaiterDialog(
+        title: 'Accept Order & Assign Waiter',
+        confirmSkipLabel: 'Accept Without Waiter',
+      );
+      if (picked == _WaiterPickCancelled.instance) return;
+      chosenWaiterId = picked as String?;
+    }
+
     try {
       await _api.patch<Map<String, dynamic>>(
         '${ApiEndpoints.vendorOrders}/$orderId/status',
-        data: {'status': nextStatus},
+        data: {
+          'status': nextStatus,
+          'waiterId': ?chosenWaiterId,
+        },
       );
       await _loadOrders(initial: false);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Status update failed: $e')),
+      );
+    }
+  }
+
+  Future<Object?> _pickWaiterDialog({
+    required String title,
+    String? currentWaiterId,
+    String confirmSkipLabel = 'Clear / Unassign',
+  }) async {
+    await _loadWaiters();
+    if (!mounted) return _WaiterPickCancelled.instance;
+    if (_waiters.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No active waiters yet. Tap "Waiters Team" to add one.'),
+        ),
+      );
+      return _WaiterPickCancelled.instance;
+    }
+
+    return showDialog<Object?>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 390,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: _waiters.map((w) {
+                final selected = w.id == currentWaiterId;
+                final photo = w.resolvedPhotoUrl;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.of(ctx).pop(w.id),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: selected
+                              ? [const Color(0xFFE0ECFF), const Color(0xFFDBEAFE)]
+                              : [Colors.white, const Color(0xFFF8FAFC)],
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: selected
+                              ? AppColors.primary
+                              : Colors.grey.shade300,
+                          width: selected ? 2 : 1,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 22,
+                            backgroundColor: AppColors.primaryContainer,
+                            backgroundImage: photo.isNotEmpty
+                                ? NetworkImage(photo)
+                                : null,
+                            child: photo.isEmpty
+                                ? Text(
+                                    w.name.isNotEmpty
+                                        ? w.name[0].toUpperCase()
+                                        : 'W',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.primary,
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  w.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  w.phone,
+                                  style: Theme.of(ctx).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (selected)
+                            const Icon(
+                              Icons.check_circle,
+                              color: AppColors.primary,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.of(ctx).pop(_WaiterPickCancelled.instance),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: Text(confirmSkipLabel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _assignWaiterToOrder(Map<String, dynamic> order) async {
+    final currentWaiter = order['waiter'] as Map<String, dynamic>?;
+    final currentId = currentWaiter?['id']?.toString();
+    final picked = await _pickWaiterDialog(
+      title: 'Assign Waiter • #${order['orderNumber'] ?? ''}',
+      currentWaiterId: currentId,
+    );
+    if (picked == _WaiterPickCancelled.instance || !mounted) return;
+    try {
+      await _api.patch<Map<String, dynamic>>(
+        '${ApiEndpoints.vendorOrders}/${order['id']}/waiter',
+        data: {'waiterId': picked},
+      );
+      await _loadOrders(initial: false);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to assign waiter: $e')),
       );
     }
   }
@@ -462,6 +647,141 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Print failed: $e')));
     }
+  }
+
+  Future<void> _openKitchenStaffDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Manage Kitchen Staff'),
+        content: const SizedBox(
+          width: 480,
+          child: SingleChildScrollView(child: KitchenStaffSection()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatWhatsAppKot(Map<String, dynamic> order) {
+    final table = order['table'] as Map<String, dynamic>?;
+    final tableNo = table?['tableNumber']?.toString() ?? '-';
+    final orderNo = order['orderNumber']?.toString() ?? '';
+    final timeStr = formatOrderDateTime(extractOrderTimestamp(order));
+    final items = (order['items'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>();
+
+    final starters = items.where((i) => i['mealCourse'] == 'STARTER').toList();
+    final mains = items.where((i) => i['mealCourse'] != 'STARTER').toList();
+
+    final buf = StringBuffer()
+      ..writeln('🍽️ *NEW KITCHEN ORDER (KOT)*')
+      ..writeln('🪑 *Table:* $tableNo')
+      ..writeln('🧾 *Order:* #$orderNo');
+    if (timeStr.isNotEmpty) {
+      buf.writeln('🕒 *Time:* $timeStr');
+    }
+    if (starters.isNotEmpty) {
+      buf.writeln('\n🥗 *STARTERS:*');
+      for (final s in starters) {
+        buf.writeln('• ${s['quantity']} × ${s['productName']}');
+      }
+    }
+    if (mains.isNotEmpty) {
+      buf.writeln('\n🍛 *MAIN COURSE:*');
+      for (final m in mains) {
+        buf.writeln('• ${m['quantity']} × ${m['productName']}');
+      }
+    }
+    final notes = order['notes']?.toString().trim();
+    if (notes != null && notes.isNotEmpty) {
+      buf.writeln('\n📝 *Note:* $notes');
+    }
+    return buf.toString();
+  }
+
+  Future<void> _sendOrderToKitchenWhatsApp(Map<String, dynamic> order) async {
+    List<KitchenStaffMember> staff = [];
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        ApiEndpoints.vendorKitchenStaff,
+      );
+      final rawList = res.data?['data'] as List<dynamic>? ?? const [];
+      staff = rawList
+          .map((e) => KitchenStaffMember.fromJson(e as Map<String, dynamic>))
+          .where((m) => m.isActive)
+          .toList();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to load kitchen staff: $e')),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    if (staff.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Add at least one Kitchen Staff member (Name + Mobile) first.'),
+        ),
+      );
+      await _openKitchenStaffDialog();
+      return;
+    }
+
+    final kotText = _formatWhatsAppKot(order);
+    KitchenStaffMember? target = staff.length == 1 ? staff.first : null;
+
+    target ??= await showDialog<KitchenStaffMember>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Send KOT on WhatsApp to'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: staff
+                  .map(
+                    (m) => ListTile(
+                      leading: const CircleAvatar(
+                        child: Icon(Icons.restaurant_rounded),
+                      ),
+                      title: Text(m.name),
+                      subtitle: Text('${m.roleLabel} • ${m.phone}'),
+                      trailing: const Icon(Icons.send_rounded),
+                      onTap: () => Navigator.of(ctx).pop(m),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      );
+
+    if (target == null || !mounted) return;
+    final cleanPhone = target.phone.replaceAll(RegExp(r'\D'), '');
+    final phoneWithCountry =
+        cleanPhone.length == 10 ? '91$cleanPhone' : cleanPhone;
+    final waUrl =
+        'https://wa.me/$phoneWithCountry?text=${Uri.encodeComponent(kotText)}';
+    await launchExternalContact(
+      context,
+      uriString: waUrl,
+      displayValue: kotText,
+    );
   }
 
   Future<void> _showPrinterSetupDialog() async {
@@ -616,6 +936,26 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   onPressed: _showPrinterSetupDialog,
                   icon: const Icon(Icons.settings_ethernet_outlined),
                   label: Text(context.tr('printer_setup')),
+                ),
+                TextButton.icon(
+                  onPressed: _openKitchenStaffDialog,
+                  icon: const Icon(Icons.kitchen_outlined),
+                  label: const Text('Kitchen Staff'),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: const Text('Waiters Team')),
+                          body: const VendorWaitersPage(),
+                        ),
+                      ),
+                    );
+                    await _loadWaiters();
+                  },
+                  icon: const Icon(Icons.badge_outlined),
+                  label: const Text('Waiters Team'),
                 ),
               ],
             ),
@@ -791,6 +1131,9 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     final isPaid = status == 'PAID';
     final table = o['table'] as Map<String, dynamic>?;
     final nextStatus = _nextActionStatus(status);
+    final items = (o['items'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
     return AppCard(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.xs),
@@ -837,10 +1180,110 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                 ),
               ],
             ),
+            if (o['waiter'] is Map<String, dynamic>) ...[
+              const SizedBox(height: 8),
+              _buildAssignedWaiterRow(o['waiter'] as Map<String, dynamic>),
+            ],
+            if (items.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: items.map((item) {
+                    final rawName =
+                        item['productName']?.toString() ?? 'Dish';
+                    final match =
+                        RegExp(r'^(.*)\s\(([^)]+)\)$').firstMatch(rawName);
+                    final dishName = match != null ? match.group(1)! : rawName;
+                    final selectedVar =
+                        item['selectedVariant'] as Map<String, dynamic>?;
+                    final portionLabel =
+                        selectedVar?['name']?.toString() ?? match?.group(2);
+                    final qty = item['quantity'] ?? 1;
+                    final lineTotal = item['lineTotal'] ?? '';
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              children: [
+                                Text(
+                                  '$qty × $dishName',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                if (portionLabel != null &&
+                                    portionLabel.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: portionLabel
+                                              .toLowerCase()
+                                              .contains('half')
+                                          ? const Color(0xFFFFEDD5)
+                                          : const Color(0xFFDBEAFE),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      portionLabel.toUpperCase(),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: portionLabel
+                                                .toLowerCase()
+                                                .contains('half')
+                                            ? const Color(0xFFC2410C)
+                                            : const Color(0xFF1D4ED8),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (lineTotal.toString().isNotEmpty)
+                            Text(
+                              '₹$lineTotal',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.xs,
               children: [
+                if (status != 'CANCELLED' && status != 'REJECTED')
+                  AppButton(
+                    label: o['waiter'] != null
+                        ? 'Change Waiter'
+                        : 'Assign Waiter',
+                    icon: Icons.badge_outlined,
+                    variant: AppButtonVariant.secondary,
+                    fullWidth: false,
+                    onPressed: () => _assignWaiterToOrder(o),
+                  ),
                 AppButton(
                   label: 'Print KOT',
                   icon: Icons.print_outlined,
@@ -854,6 +1297,13 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   variant: AppButtonVariant.secondary,
                   fullWidth: false,
                   onPressed: () => _sendToThermalPrinter(o['id'].toString()),
+                ),
+                AppButton(
+                  label: 'WhatsApp Kitchen',
+                  icon: Icons.chat_outlined,
+                  variant: AppButtonVariant.secondary,
+                  fullWidth: false,
+                  onPressed: () => _sendOrderToKitchenWhatsApp(o),
                 ),
                 if (!isPaid &&
                     status != 'CANCELLED' &&
@@ -869,7 +1319,11 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   AppButton(
                     label: 'Mark $nextStatus',
                     fullWidth: false,
-                    onPressed: () => _updateStatus(o['id'].toString(), nextStatus),
+                    onPressed: () => _updateStatus(
+                      o['id'].toString(),
+                      nextStatus,
+                      order: o,
+                    ),
                   ),
                 if (!isPaid &&
                     (status == 'SERVED' ||
@@ -888,6 +1342,57 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       ),
     );
   }
+
+  Widget _buildAssignedWaiterRow(Map<String, dynamic> w) {
+    final waiter = WaiterMember.fromJson(w);
+    final photo = waiter.resolvedPhotoUrl;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 14,
+            backgroundColor: AppColors.primary,
+            backgroundImage: photo.isNotEmpty ? NetworkImage(photo) : null,
+            child: photo.isEmpty
+                ? Text(
+                    waiter.name.isNotEmpty ? waiter.name[0].toUpperCase() : 'W',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Waiter: ${waiter.name} • ${waiter.phone}',
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+                color: Color(0xFF1E3A8A),
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WaiterPickCancelled {
+  const _WaiterPickCancelled._();
+  static const instance = _WaiterPickCancelled._();
 }
 
 class _OrderSectionHeader extends StatelessWidget {

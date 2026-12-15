@@ -474,26 +474,129 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
           builder: (ctx, setDialogState) {
             final scanUrl = (qrData['scanUrl'] ?? qrData['qrUrl'] ?? '')
                 .toString();
+            final hotelTitle =
+                qrData['hotelName']?.toString().trim().isNotEmpty == true
+                    ? qrData['hotelName'].toString().trim()
+                    : 'HotelFlow Partner';
+            final rawMatrixSvg = (qrData['qrSvg'] ?? '').toString();
             return AlertDialog(
-              title: Text('Table $tableNumber — QR Code'),
+              title: Text('Table $tableNumber — QR Poster'),
               content: SizedBox(
                 width: 340,
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (svgContent.isNotEmpty)
+                      if (rawMatrixSvg.isNotEmpty || svgContent.isNotEmpty)
                         Container(
-                          padding: const EdgeInsets.all(AppSpacing.xs),
+                          width: 280,
                           decoration: BoxDecoration(
                             color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.grey.shade200),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: AppColors.primary,
+                              width: 2.5,
+                            ),
                           ),
-                          child: SvgPicture.string(
-                            svgContent,
-                            width: 260,
-                            height: 315,
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 12,
+                                ),
+                                color: AppColors.primary,
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      hotelTitle,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'TABLE $tableNumber',
+                                      style: const TextStyle(
+                                        color: Color(0xFFDBEAFE),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'SCAN & ORDER YOUR FOOD',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Color(0xFF0F172A),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              const Text(
+                                'स्कॅन करा आणि तुमचे जेवण ऑर्डर करा',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.primary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: Colors.grey.shade200,
+                                  ),
+                                ),
+                                child: SvgPicture.string(
+                                  rawMatrixSvg.isNotEmpty
+                                      ? rawMatrixSvg
+                                      : svgContent,
+                                  width: 185,
+                                  height: 185,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(
+                                  'No App Needed • Live Order • UPI Pay',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Color(0xFF0F172A),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(
+                                  'ॲपची गरज नाही • मोबाईलवरून ऑर्डर व पेमेंट करा',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Color(0xFF475569),
+                                    fontSize: 10.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
                           ),
                         )
                       else
@@ -824,16 +927,24 @@ class _AnimatedTableCardState extends State<_AnimatedTableCard>
         curve: Curves.easeOutCubic,
         transform: Matrix4.translationValues(0, _hovered ? -5 : 0, 0),
         decoration: BoxDecoration(
-          color: Colors.white,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white,
+              accent.withValues(alpha: _hovered ? 0.14 : 0.08),
+              accent.withValues(alpha: _hovered ? 0.22 : 0.15),
+            ],
+          ),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: _hovered ? accent : accent.withValues(alpha: 0.25),
+            color: _hovered ? accent : accent.withValues(alpha: 0.35),
             width: _hovered ? 2 : 1.2,
           ),
           boxShadow: [
             BoxShadow(
-              color: accent.withValues(alpha: _hovered ? 0.22 : 0.08),
-              blurRadius: _hovered ? 22 : 10,
+              color: accent.withValues(alpha: _hovered ? 0.24 : 0.12),
+              blurRadius: _hovered ? 22 : 12,
               offset: const Offset(0, 6),
             ),
           ],

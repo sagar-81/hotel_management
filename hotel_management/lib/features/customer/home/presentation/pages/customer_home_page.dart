@@ -5,7 +5,6 @@ import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
-import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 import 'package:hotel_management/features/customer/home/presentation/pages/qr_scanner_page.dart';
@@ -80,65 +79,206 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
       padding: AppSpacing.pagePaddingMobile,
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
+          constraints: const BoxConstraints(maxWidth: 960),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppCard(
-                backgroundColor: AppColors.primaryContainer,
-                borderColor: AppColors.primary.withValues(alpha: 0.25),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              // Signature Electric-Blue Hero Gradient Card (matches Vendor Dashboard)
+              Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFF0F172A),
+                      Color(0xFF1E3A8A),
+                      Color(0xFF1D4ED8),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x331E3A8A),
+                      blurRadius: 24,
+                      offset: Offset(0, 12),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(
-                              AppSpacing.radiusMd,
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.qr_code_scanner_rounded,
-                            color: Colors.white,
-                            size: 28,
-                          ),
+                    Positioned(
+                      top: -40,
+                      right: -30,
+                      child: Container(
+                        width: 170,
+                        height: 170,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.08),
                         ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                      ),
+                    ),
+                    Positioned(
+                      bottom: -50,
+                      left: -20,
+                      child: Container(
+                        width: 130,
+                        height: 130,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.06),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Text(
-                                context.tr('scan_table_qr'),
-                                style: textTheme.headlineSmall,
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.25),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.qr_code_scanner_rounded,
+                                  color: Colors.white,
+                                  size: 28,
+                                ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                context.tr('scan_qr_subtitle'),
-                                style: textTheme.bodySmall,
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.16,
+                                        ),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text(
+                                        'Instant Table Ordering',
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      context.tr('scan_table_qr'),
+                                      style: textTheme.headlineSmall?.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            context.tr('scan_qr_subtitle'),
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.88),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.sm,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _scanWithCamera,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: const Color(0xFF1E3A8A),
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.qr_code_scanner_rounded),
+                                label: const Text(
+                                  'Scan Table QR with Camera',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                              if (widget.qrData != null)
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      widget.onNavigate(AppRoutes.customerMenu),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: BorderSide(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+                                      vertical: 14,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.restaurant_menu),
+                                  label: Text(
+                                    'Continue Table (${widget.qrData!.tableId})',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    AppButton(
-                      label: 'Scan Table QR with Camera',
-                      icon: Icons.qr_code_scanner_rounded,
-                      onPressed: _scanWithCamera,
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              // Simple Quick Link / Token Card
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Have a Table Link or Code?',
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
-                    const SizedBox(height: AppSpacing.md),
+                    const SizedBox(height: AppSpacing.xs),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
                           child: AppTextField(
                             controller: _qrController,
-                            label: 'Paste QR Link or Table QR Token',
+                            label: 'Paste QR Link or Table Token',
                             hintText: 'e.g. /qr/grand-horizon-hotel/table-1',
                             prefixIcon: Icons.qr_code_2,
                             onFieldSubmitted: _openQr,
@@ -147,36 +287,163 @@ class _CustomerHomePageState extends State<CustomerHomePage> {
                         const SizedBox(width: AppSpacing.sm),
                         AppButton(
                           label: context.tr('open_menu'),
-                          icon: Icons.arrow_forward,
+                          icon: Icons.arrow_forward_rounded,
                           fullWidth: false,
                           onPressed: () => _openQr(_qrController.text),
                         ),
                       ],
                     ),
-                    if (widget.qrData != null) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      AppButton(
-                        label:
-                            'Continue Active Table (${widget.qrData!.tableId})',
-                        icon: Icons.restaurant_menu,
-                        fullWidth: false,
-                        onPressed: () =>
-                            widget.onNavigate(AppRoutes.customerMenu),
-                      ),
-                    ],
                   ],
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
-              const AppEmptyState(
-                icon: Icons.qr_code_2_rounded,
-                title: 'Scan a Hotel Table QR',
-                message:
-                    'Scan the QR code on your table to view that hotel\'s menu, place orders, track live status, and view your past orders, Terms, Privacy Policy & FAQs for that hotel.',
+
+              // Simple 3-Step Gradient Highlights (matches Dashboard KPI style)
+              Text(
+                'How It Works',
+                style: textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = constraints.maxWidth >= 760
+                      ? 3
+                      : constraints.maxWidth >= 480
+                      ? 2
+                      : 1;
+                  final cards = [
+                    const _CustomerFeatureCard(
+                      step: 'STEP 1',
+                      title: 'Scan Table QR',
+                      subtitle:
+                          'Point your camera at the table QR to open the hotel menu instantly.',
+                      icon: Icons.qr_code_2_rounded,
+                      gradientColors: [Color(0xFF2563EB), Color(0xFF1E40AF)],
+                    ),
+                    const _CustomerFeatureCard(
+                      step: 'STEP 2',
+                      title: 'Order Easily',
+                      subtitle:
+                          'Browse Veg / Non-Veg dishes, select portions & apply hotel coupons.',
+                      icon: Icons.restaurant_menu_rounded,
+                      gradientColors: [Color(0xFF059669), Color(0xFF0D9488)],
+                    ),
+                    const _CustomerFeatureCard(
+                      step: 'STEP 3',
+                      title: 'Live Track & Pay',
+                      subtitle:
+                          'Watch live kitchen status, add more items anytime & pay via UPI.',
+                      icon: Icons.verified_rounded,
+                      gradientColors: [Color(0xFF7C3AED), Color(0xFF5B21B6)],
+                    ),
+                  ];
+                  return GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      crossAxisSpacing: AppSpacing.sm,
+                      mainAxisSpacing: AppSpacing.sm,
+                      mainAxisExtent: 132,
+                    ),
+                    itemCount: cards.length,
+                    itemBuilder: (_, i) => cards[i],
+                  );
+                },
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CustomerFeatureCard extends StatelessWidget {
+  const _CustomerFeatureCard({
+    required this.step,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.gradientColors,
+  });
+
+  final String step;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final List<Color> gradientColors;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: gradientColors,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: gradientColors.last.withValues(alpha: 0.25),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  step,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              Icon(icon, color: Colors.white.withValues(alpha: 0.92), size: 22),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: textTheme.titleSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodySmall?.copyWith(
+                  color: Colors.white.withValues(alpha: 0.88),
+                  height: 1.25,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
