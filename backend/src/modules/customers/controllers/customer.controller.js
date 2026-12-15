@@ -6,6 +6,7 @@ class CustomerController {
     try {
       const data = await customerService.getPublicMenuByQrToken(
         String(req.params.token),
+        req.query,
       );
       sendSuccess(res, data, 'Public QR menu retrieved successfully');
     } catch (error) {
@@ -17,8 +18,21 @@ class CustomerController {
     try {
       const data = await customerService.getPublicMenuByHotelSlug(
         String(req.params.slug),
+        req.query,
       );
       sendSuccess(res, data, 'Public hotel menu retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async searchPublicProducts(req, res, next) {
+    try {
+      const data = await customerService.searchPublicProducts(
+        String(req.params.hotelId),
+        req.query,
+      );
+      sendSuccess(res, data, 'Menu products searched successfully');
     } catch (error) {
       next(error);
     }

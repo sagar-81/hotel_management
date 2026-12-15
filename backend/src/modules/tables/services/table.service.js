@@ -12,6 +12,7 @@ const { resolveDateRange, startOfDay } = require('../../../core/utils/dateRange'
 const { assertTableLimit } = require('../../../core/utils/planLimits');
 const {
   DiningTable,
+  Hotel,
   Order,
   QrCode,
   sequelize,
@@ -188,7 +189,10 @@ class TableService {
   }
 
   async getLatestQrCode(hotelId, tableId) {
-    const table = await this.repo.findByIdAndHotel(tableId, hotelId);
+    const [table, hotel] = await Promise.all([
+      this.repo.findByIdAndHotel(tableId, hotelId),
+      Hotel.findByPk(hotelId, { attributes: ['id', 'name'] }),
+    ]);
     if (!table) {
       throw new NotFoundError('Table not found');
     }
@@ -199,12 +203,16 @@ class TableService {
     }
 
     const payload = buildQrPayload(latest);
+    payload.hotelName = hotel?.name || 'HotelFlow Partner';
     payload.qrSvg = await generateMatrixSvg(payload.scanUrl);
     return payload;
   }
 
   async getDownloadableQrSvg(hotelId, tableId) {
-    const table = await this.repo.findByIdAndHotel(tableId, hotelId);
+    const [table, hotel] = await Promise.all([
+      this.repo.findByIdAndHotel(tableId, hotelId),
+      Hotel.findByPk(hotelId, { attributes: ['id', 'name'] }),
+    ]);
     if (!table) {
       throw new NotFoundError('Table not found');
     }
@@ -218,20 +226,30 @@ class TableService {
       .replace(/^<svg[^>]*>/, '')
       .replace(/<\/svg>\s*$/, '');
 
-    const safeTable = String(table.tableNumber)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+    const escapeXml = (val) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const safeTable = escapeXml(table.tableNumber);
+    const safeHotel = escapeXml(hotel?.name || 'HotelFlow Partner');
 
     const svg = [
-      '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="390" viewBox="0 0 320 390">',
-      '<rect width="320" height="390" rx="20" fill="#FFFFFF" stroke="#2563EB" stroke-width="4"/>',
-      `<text x="160" y="48" font-family="Arial, sans-serif" font-size="24" font-weight="bold" text-anchor="middle" fill="#0F172A">Table ${safeTable}</text>`,
-      '<text x="160" y="74" font-family="Arial, sans-serif" font-size="13" text-anchor="middle" fill="#2563EB">Scan QR to View Menu &amp; Order</text>',
-      '<rect x="52" y="92" width="216" height="216" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>',
-      `<g transform="translate(60, 100) scale(${scale})">${innerPaths}</g>`,
-      `<text x="160" y="336" font-family="monospace" font-size="10" text-anchor="middle" fill="#475569">${qr.qrUrl}</text>`,
-      '<text x="160" y="366" font-family="Arial, sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#64748B">Powered by HotelFlow</text>',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="480" viewBox="0 0 360 480">',
+      '<rect width="360" height="480" rx="22" fill="#FFFFFF" stroke="#2563EB" stroke-width="4"/>',
+      '<path d="M 0 22 Q 0 0 22 0 L 338 0 Q 360 0 360 22 L 360 76 L 0 76 Z" fill="#2563EB"/>',
+      `<text x="180" y="34" font-family="Arial, sans-serif" font-size="18" font-weight="bold" text-anchor="middle" fill="#FFFFFF">${safeHotel}</text>`,
+      `<text x="180" y="58" font-family="Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#DBEAFE">TABLE ${safeTable}</text>`,
+      '<text x="180" y="102" font-family="Arial, sans-serif" font-size="16" font-weight="bold" text-anchor="middle" fill="#0F172A">SCAN &amp; ORDER YOUR FOOD</text>',
+      '<text x="180" y="124" font-family="Noto Sans Devanagari, Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1D4ED8">स्कॅन करा आणि तुमचे जेवण ऑर्डर करा</text>',
+      '<rect x="70" y="138" width="220" height="220" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>',
+      `<g transform="translate(80, 148) scale(${scale})">${innerPaths}</g>`,
+      '<text x="180" y="382" font-family="Arial, sans-serif" font-size="11.5" font-weight="bold" text-anchor="middle" fill="#0F172A">No App Needed • Live Order • UPI Pay</text>',
+      '<text x="180" y="402" font-family="Noto Sans Devanagari, Arial, sans-serif" font-size="11" text-anchor="middle" fill="#334155">ॲपची गरज नाही • मोबाईलवरून ऑर्डर व पेमेंट करा</text>',
+      `<text x="180" y="432" font-family="monospace" font-size="9.5" text-anchor="middle" fill="#64748B">${escapeXml(qr.qrUrl)}</text>`,
+      '<text x="180" y="458" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#64748B">Powered by HotelFlow</text>',
       '</svg>',
     ].join('');
 

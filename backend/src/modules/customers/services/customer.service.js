@@ -18,7 +18,7 @@ const {
   sequelize,
   User,
 } = require('../../../database/models');
-const { getSocketIO } = require('../../../realtime/socket');
+const { getSocketIO, emitHotelPendingCount } = require('../../../realtime/socket');
 const { notificationService } = require('../../notifications/services/notification.service');
 const { kotPrinterService } = require('../../orders/services/kot-printer.service');
 const { customerRepository } = require('../repositories/customer.repository');
@@ -102,14 +102,19 @@ class CustomerService {
     this.repo = repo;
   }
 
-  async getPublicMenuByQrToken(publicToken) {
+  async getPublicMenuByQrToken(publicToken, query = {}) {
     const qr = await this.repo.findActiveQrByToken(publicToken);
     if (!qr || !qr.hotel || !qr.table) {
       throw new NotFoundError('Invalid or inactive QR code');
     }
 
+    const menuOptions =
+      query.limit !== undefined
+        ? { page: query.page || 1, limit: query.limit }
+        : {};
+
     const [menu, faqs] = await Promise.all([
-      this.repo.findPublicMenuByHotel(qr.hotel.id),
+      this.repo.findPublicMenuByHotel(qr.hotel.id, menuOptions),
       HotelFaq.findAll({
         where: { hotelId: qr.hotel.id, isActive: true },
         order: [
@@ -128,18 +133,24 @@ class CustomerService {
       },
       categories: menu.categories,
       products: menu.products.map(toPublicProductDto),
+      productsPagination: menu.pagination,
       faqs,
     };
   }
 
-  async getPublicMenuByHotelSlug(slug) {
+  async getPublicMenuByHotelSlug(slug, query = {}) {
     const hotel = await this.repo.findActiveHotelBySlug(slug);
     if (!hotel) {
       throw new NotFoundError('Hotel not found or unavailable');
     }
 
+    const menuOptions =
+      query.limit !== undefined
+        ? { page: query.page || 1, limit: query.limit }
+        : {};
+
     const [menu, faqs] = await Promise.all([
-      this.repo.findPublicMenuByHotel(hotel.id),
+      this.repo.findPublicMenuByHotel(hotel.id, menuOptions),
       HotelFaq.findAll({
         where: { hotelId: hotel.id, isActive: true },
         order: [
@@ -153,13 +164,32 @@ class CustomerService {
       hotel: toPublicHotelSummary(hotel),
       categories: menu.categories,
       products: menu.products.map(toPublicProductDto),
+      productsPagination: menu.pagination,
       faqs,
     };
   }
 
+  async searchPublicProducts(hotelId, query = {}) {
+    const result = await this.repo.searchPublicProductsByHotel(hotelId, {
+      q: typeof query.q === 'string' ? query.q : '',
+      categoryId:
+        typeof query.categoryId === 'string' ? query.categoryId : '',
+      dietary: typeof query.dietary === 'string' ? query.dietary : '',
+      sort: typeof query.sort === 'string' ? query.sort : '',
+      page: query.page ?? 1,
+      limit: query.limit ?? 12,
+    });
+    return {
+      products: result.products.map(toPublicProductDto),
+      pagination: result.pagination,
+    };
+  }
+
   async placeOrder(input, authenticatedUser) {
-    const normalizedPhone = normalizePhone(input.customerPhone);
-    const guestName = input.customerName?.trim() || null;
+    const rawPhone = input.customerPhone ?? input.guestPhone;
+    const rawName = input.customerName ?? input.guestName;
+    const normalizedPhone = normalizePhone(rawPhone);
+    const guestName = rawName?.trim() || null;
 
     if (!authenticatedUser) {
       if (!guestName || !normalizedPhone) {
@@ -248,7 +278,10 @@ class CustomerService {
               `Variant "${reqItem.variantName}" is not valid for ${product.name}`,
             );
           }
-          unitCents += Math.round(Number(matchedVariant.priceDelta || 0) * 100);
+          unitCents = Math.max(
+            0,
+            unitCents + Math.round(Number(matchedVariant.priceDelta || 0) * 100),
+          );
           selectedVariant = matchedVariant;
         }
 
@@ -407,6 +440,7 @@ class CustomerService {
       io.to(`hotel:${hotel.id}`).emit('order:created', orderEventPayload);
       io.to(`hotel:${hotel.id}`).emit('kot:print', kotData);
       io.to('admin:global').emit('order:created', orderEventPayload);
+      void emitHotelPendingCount(hotel.id);
       for (const su of created.stockUpdates || []) {
         io.to(`hotel:${hotel.id}`).emit('product:stock_updated', su);
         io.to(`hotel:${hotel.id}:public`).emit('product:stock_updated', su);
@@ -436,30 +470,36 @@ class CustomerService {
       throw new NotFoundError('Order not found');
     }
 
-    if (authenticatedUser) {
-      if (
-        authenticatedUser.role === UserRole.CUSTOMER &&
-        order.customerId &&
-        order.customerId !== authenticatedUser.id
-      ) {
-        throw new ForbiddenError('Cannot access another customer order');
+    if (!authenticatedUser) {
+      if (!orderNumber || order.orderNumber !== orderNumber) {
+        throw new ForbiddenError(
+          'Valid orderNumber is required to track a guest order',
+        );
       }
-      if (
-        authenticatedUser.role === UserRole.HOTEL_VENDOR &&
-        order.hotelId !== authenticatedUser.hotelId
-      ) {
-        throw new ForbiddenError('Cross-tenant access denied');
-      }
-      return order;
+    } else if (
+      authenticatedUser.role === UserRole.CUSTOMER &&
+      order.customerId &&
+      order.customerId !== authenticatedUser.id
+    ) {
+      throw new ForbiddenError('Cannot access another customer order');
+    } else if (
+      authenticatedUser.role === UserRole.HOTEL_VENDOR &&
+      order.hotelId !== authenticatedUser.hotelId
+    ) {
+      throw new ForbiddenError('Cross-tenant access denied');
     }
 
-    if (!orderNumber || order.orderNumber !== orderNumber) {
-      throw new ForbiddenError(
-        'Valid orderNumber is required to track a guest order',
-      );
+    const ratings = await this.repo.findRatingsForOrder(order.id);
+    const productRatings = {};
+    for (const r of ratings) {
+      productRatings[r.productId] = Number(r.rating);
     }
 
-    return order;
+    const plain = typeof order.toJSON === 'function' ? order.toJSON() : order;
+    return {
+      ...plain,
+      productRatings,
+    };
   }
 
   async rateOrderProduct(orderId, input, authenticatedUser) {
@@ -717,7 +757,10 @@ class CustomerService {
               `Variant "${reqItem.variantName}" is not valid for ${product.name}`,
             );
           }
-          unitCents += Math.round(Number(matchedVariant.priceDelta || 0) * 100);
+          unitCents = Math.max(
+            0,
+            unitCents + Math.round(Number(matchedVariant.priceDelta || 0) * 100),
+          );
           selectedVariant = matchedVariant;
         }
 

@@ -4,8 +4,8 @@ const {
 } = require('../../../core/constants/roles');
 const { BadRequestError, NotFoundError } = require('../../../core/errors/AppError');
 const { buildPaginationMeta } = require('../../../core/utils/response');
-const { Hotel, sequelize } = require('../../../database/models');
-const { getSocketIO } = require('../../../realtime/socket');
+const { Hotel, Waiter, sequelize } = require('../../../database/models');
+const { getSocketIO, emitHotelPendingCount } = require('../../../realtime/socket');
 const { kotPrinterService } = require('./kot-printer.service');
 const { orderRepository } = require('../repositories/order.repository');
 
@@ -82,6 +82,18 @@ class OrderService {
       if (input.status === OrderStatus.REJECTED && input.rejectionReason) {
         updatePayload.rejectionReason = input.rejectionReason;
       }
+      if (input.waiterId !== undefined) {
+        if (input.waiterId) {
+          const waiter = await Waiter.findOne({
+            where: { id: input.waiterId, hotelId },
+            transaction,
+          });
+          if (!waiter) {
+            throw new NotFoundError('Selected waiter not found for this hotel');
+          }
+        }
+        updatePayload.waiterId = input.waiterId;
+      }
 
       const saved = await this.repo.updateStatus(order, updatePayload, transaction);
 
@@ -93,20 +105,73 @@ class OrderService {
       return saved;
     });
 
+    const fullOrder =
+      (await this.repo.findByIdAndHotel(orderId, hotelId)) || updatedOrder;
+
     const io = getSocketIO();
     if (io) {
       const payload = {
-        orderId: updatedOrder.id,
+        orderId: fullOrder.id,
         hotelId,
-        orderNumber: updatedOrder.orderNumber,
-        status: updatedOrder.status,
-        updatedAt: updatedOrder.updatedAt,
+        orderNumber: fullOrder.orderNumber,
+        status: fullOrder.status,
+        waiter: fullOrder.waiter ?? null,
+        updatedAt: fullOrder.updatedAt,
       };
       io.to(`hotel:${hotelId}`).emit('order:status_updated', payload);
-      io.to(`order:${updatedOrder.id}`).emit('order:status_updated', payload);
+      io.to(`order:${fullOrder.id}`).emit('order:status_updated', payload);
+      io.to(`order:${fullOrder.id}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
+      void emitHotelPendingCount(hotelId);
     }
 
-    return updatedOrder;
+    return fullOrder;
+  }
+
+  async assignWaiterToOrder(hotelId, orderId, waiterId) {
+    const order = await this.repo.findByIdAndHotel(orderId, hotelId);
+    if (!order) {
+      throw new NotFoundError('Order not found');
+    }
+
+    if (waiterId) {
+      const waiter = await Waiter.findOne({
+        where: { id: waiterId, hotelId },
+      });
+      if (!waiter) {
+        throw new NotFoundError('Selected waiter not found for this hotel');
+      }
+    }
+
+    await order.update({ waiterId: waiterId || null });
+    const fullOrder =
+      (await this.repo.findByIdAndHotel(orderId, hotelId)) || order;
+
+    const io = getSocketIO();
+    if (io) {
+      const statusPayload = {
+        orderId: fullOrder.id,
+        hotelId,
+        orderNumber: fullOrder.orderNumber,
+        status: fullOrder.status,
+        waiter: fullOrder.waiter ?? null,
+        updatedAt: fullOrder.updatedAt,
+      };
+      io.to(`hotel:${hotelId}`).emit('order:status_updated', statusPayload);
+      io.to(`order:${fullOrder.id}`).emit('order:status_updated', statusPayload);
+      io.to(`order:${fullOrder.id}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
+      io.to(`hotel:${hotelId}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
+    }
+
+    return fullOrder;
   }
 
   async getKotPrintData(hotelId, orderId) {

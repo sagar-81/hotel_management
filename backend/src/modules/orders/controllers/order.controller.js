@@ -51,6 +51,19 @@ class OrderController {
     }
   }
 
+  async assignWaiter(req, res, next) {
+    try {
+      const updated = await orderService.assignWaiterToOrder(
+        req.tenantId,
+        String(req.params.id),
+        req.body.waiterId ?? null,
+      );
+      sendSuccess(res, updated, 'Waiter assigned to order successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getKot(req, res, next) {
     try {
       const kot = await orderService.getKotPrintData(

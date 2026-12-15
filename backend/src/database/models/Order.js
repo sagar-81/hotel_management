@@ -25,6 +25,13 @@ Order.init(
       references: { model: 'tables', key: 'id' },
       onDelete: 'SET NULL',
     },
+    waiterId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      field: 'waiter_id',
+      references: { model: 'waiters', key: 'id' },
+      onDelete: 'SET NULL',
+    },
     customerId: {
       type: DataTypes.UUID,
       allowNull: true,

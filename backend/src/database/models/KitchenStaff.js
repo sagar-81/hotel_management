@@ -1,0 +1,48 @@
+const { DataTypes, Model } = require('sequelize');
+const { sequelize } = require('../../config/database');
+
+class KitchenStaff extends Model {}
+
+KitchenStaff.init(
+  {
+    id: {
+      type: DataTypes.UUID,
+      defaultValue: DataTypes.UUIDV4,
+      primaryKey: true,
+    },
+    hotelId: {
+      type: DataTypes.UUID,
+      allowNull: false,
+      field: 'hotel_id',
+    },
+    name: {
+      type: DataTypes.STRING(120),
+      allowNull: false,
+    },
+    phone: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+    },
+    roleLabel: {
+      type: DataTypes.STRING(60),
+      allowNull: false,
+      defaultValue: 'Kitchen Staff',
+      field: 'role_label',
+    },
+    isActive: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+      field: 'is_active',
+    },
+  },
+  {
+    sequelize,
+    modelName: 'KitchenStaff',
+    tableName: 'kitchen_staff',
+    timestamps: true,
+    underscored: true,
+  },
+);
+
+module.exports = { KitchenStaff };

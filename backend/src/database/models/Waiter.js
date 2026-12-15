@@ -1,0 +1,49 @@
+const { DataTypes, Model } = require('sequelize');
+const { sequelize } = require('../../config/database');
+
+class Waiter extends Model {}
+
+Waiter.init(
+  {
+    id: {
+      type: DataTypes.UUID,
+      defaultValue: DataTypes.UUIDV4,
+      primaryKey: true,
+    },
+    hotelId: {
+      type: DataTypes.UUID,
+      allowNull: false,
+      field: 'hotel_id',
+      references: { model: 'hotels', key: 'id' },
+      onDelete: 'CASCADE',
+    },
+    name: {
+      type: DataTypes.STRING(120),
+      allowNull: false,
+    },
+    phone: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+    },
+    photoUrl: {
+      type: DataTypes.STRING(512),
+      allowNull: true,
+      field: 'photo_url',
+    },
+    isActive: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+      field: 'is_active',
+    },
+  },
+  {
+    sequelize,
+    modelName: 'Waiter',
+    tableName: 'waiters',
+    timestamps: true,
+    underscored: true,
+  },
+);
+
+module.exports = { Waiter };

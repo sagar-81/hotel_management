@@ -7,7 +7,10 @@ const {
   uuidParamSchema,
 } = require('../../../core/validators/common.validator');
 const { orderController } = require('../controllers/order.controller');
-const { updateOrderStatusSchema } = require('../validators/order.validator');
+const {
+  assignWaiterSchema,
+  updateOrderStatusSchema,
+} = require('../validators/order.validator');
 const {
   appendOrderItemsSchema,
 } = require('../../customers/validators/customer.validator');
@@ -57,6 +60,12 @@ router.patch(
   '/:id/status',
   validateRequest({ params: uuidParamSchema, body: updateOrderStatusSchema }),
   (req, res, next) => orderController.updateStatus(req, res, next),
+);
+
+router.patch(
+  '/:id/waiter',
+  validateRequest({ params: uuidParamSchema, body: assignWaiterSchema }),
+  (req, res, next) => orderController.assignWaiter(req, res, next),
 );
 
 router.post(

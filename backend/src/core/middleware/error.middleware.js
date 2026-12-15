@@ -7,24 +7,60 @@ const { ZodError } = require('zod');
 const { env } = require('../../config/environment');
 const { logger } = require('../../config/logger');
 const { AppError, NotFoundError } = require('../errors/AppError');
+const {
+  buildCurlCommand,
+  redactValue,
+  saveErrorCurlLog,
+} = require('../utils/curlLogger');
 
 function notFoundMiddleware(req, _res, next) {
   next(new NotFoundError(`Route ${req.method} ${req.originalUrl} not found`));
 }
 
+function logRequestError({ req, statusCode, message, errors = [], err = null }) {
+  const curl = buildCurlCommand(req);
+  const safeBody =
+    req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0
+      ? redactValue(req.body)
+      : undefined;
+
+  const logMeta = {
+    requestId: req.requestId,
+    method: req.method,
+    path: req.originalUrl,
+    statusCode,
+    ...(safeBody ? { body: safeBody } : {}),
+    ...(errors.length > 0 ? { errors } : {}),
+    curl,
+    ...(err ? { err } : {}),
+  };
+
+  if (statusCode >= 500) {
+    logger.error(logMeta, message);
+  } else {
+    logger.warn(logMeta, message);
+  }
+
+  if (!env.isTest) {
+    void saveErrorCurlLog({
+      requestId: req.requestId,
+      statusCode,
+      message,
+      errors,
+      req,
+    });
+  }
+}
+
 function errorMiddleware(err, req, res, _next) {
   if (err instanceof AppError) {
-    if (err.statusCode >= 500) {
-      logger.error(
-        { err, requestId: req.requestId, path: req.originalUrl },
-        err.message,
-      );
-    } else {
-      logger.warn(
-        { requestId: req.requestId, path: req.originalUrl, statusCode: err.statusCode },
-        err.message,
-      );
-    }
+    logRequestError({
+      req,
+      statusCode: err.statusCode,
+      message: err.message,
+      errors: err.errors,
+      err: err.statusCode >= 500 ? err : null,
+    });
 
     return res.status(err.statusCode).json({
       success: false,
@@ -39,6 +75,13 @@ function errorMiddleware(err, req, res, _next) {
       message: issue.message,
     }));
 
+    logRequestError({
+      req,
+      statusCode: 422,
+      message: 'Validation failed',
+      errors,
+    });
+
     return res.status(422).json({
       success: false,
       message: 'Validation failed',
@@ -51,6 +94,13 @@ function errorMiddleware(err, req, res, _next) {
       field: e.path ?? undefined,
       message: e.message,
     }));
+
+    logRequestError({
+      req,
+      statusCode: 409,
+      message: 'Resource already exists',
+      errors,
+    });
 
     return res.status(409).json({
       success: false,
@@ -65,6 +115,13 @@ function errorMiddleware(err, req, res, _next) {
       message: e.message,
     }));
 
+    logRequestError({
+      req,
+      statusCode: 422,
+      message: 'Database validation failed',
+      errors,
+    });
+
     return res.status(422).json({
       success: false,
       message: 'Database validation failed',
@@ -73,6 +130,12 @@ function errorMiddleware(err, req, res, _next) {
   }
 
   if (err instanceof ForeignKeyConstraintError) {
+    logRequestError({
+      req,
+      statusCode: 400,
+      message: 'Invalid reference to related resource',
+    });
+
     return res.status(400).json({
       success: false,
       message: 'Invalid reference to related resource',
@@ -80,10 +143,12 @@ function errorMiddleware(err, req, res, _next) {
     });
   }
 
-  logger.error(
-    { err, requestId: req.requestId, path: req.originalUrl },
-    'Unhandled internal server error',
-  );
+  logRequestError({
+    req,
+    statusCode: 500,
+    message: err.message || 'Unhandled internal server error',
+    err,
+  });
 
   return res.status(500).json({
     success: false,

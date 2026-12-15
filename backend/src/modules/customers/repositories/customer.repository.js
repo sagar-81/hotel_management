@@ -9,6 +9,7 @@ const {
   Product,
   ProductRating,
   QrCode,
+  Waiter,
 } = require('../../../database/models');
 const { normalizePagination } = require('../../../core/utils/pagination');
 
@@ -44,8 +45,16 @@ class CustomerRepository {
     });
   }
 
-  async findPublicMenuByHotel(hotelId) {
-    const [categories, products] = await Promise.all([
+  async findPublicMenuByHotel(hotelId, options = {}) {
+    const hasPagination =
+      options.limit !== undefined && options.limit !== null;
+    const limit = hasPagination
+      ? Math.min(100, Math.max(1, Number(options.limit) || 12))
+      : null;
+    const page = Math.max(1, Number(options.page) || 1);
+    const offset = limit ? (page - 1) * limit : 0;
+
+    const [categories, productResult] = await Promise.all([
       Category.findAll({
         where: { hotelId, isActive: true },
         order: [
@@ -53,13 +62,113 @@ class CustomerRepository {
           ['name', 'ASC'],
         ],
       }),
-      Product.findAll({
-        where: { hotelId, isAvailable: true },
-        order: [['name', 'ASC']],
-      }),
+      limit
+        ? Product.findAndCountAll({
+            where: { hotelId, isAvailable: true },
+            order: [['name', 'ASC']],
+            limit,
+            offset,
+          })
+        : Product.findAll({
+            where: { hotelId, isAvailable: true },
+            order: [['name', 'ASC']],
+          }),
     ]);
 
-    return { categories, products };
+    if (limit) {
+      const products = productResult.rows;
+      const total = Number(productResult.count || 0);
+      return {
+        categories,
+        products,
+        pagination: {
+          page,
+          limit,
+          total,
+          hasMore: offset + products.length < total,
+        },
+      };
+    }
+
+    return {
+      categories,
+      products: productResult,
+      pagination: {
+        page: 1,
+        limit: productResult.length,
+        total: productResult.length,
+        hasMore: false,
+      },
+    };
+  }
+
+  async searchPublicProductsByHotel(
+    hotelId,
+    { q = '', categoryId = '', dietary = '', sort = '', page = 1, limit = 12 } = {},
+  ) {
+    const where = { hotelId, isAvailable: true };
+    if (categoryId && categoryId.toUpperCase() !== 'ALL') {
+      where.categoryId = categoryId;
+    }
+
+    const diet = dietary.trim().toUpperCase();
+    if (diet === 'VEG') {
+      where.dietaryType = { [Op.in]: ['VEG', 'VEGAN'] };
+    } else if (diet === 'NON_VEG') {
+      where.dietaryType = { [Op.in]: ['NON_VEG', 'EGG'] };
+    } else if (diet && diet !== 'ALL') {
+      where.dietaryType = diet;
+    }
+
+    const search = q.trim();
+    if (search) {
+      where[Op.or] = [
+        { name: { [Op.like]: `%${search}%` } },
+        { description: { [Op.like]: `%${search}%` } },
+      ];
+    }
+
+    let order = [['name', 'ASC']];
+    if (sort === 'price_asc') {
+      order = [['price', 'ASC'], ['name', 'ASC']];
+    } else if (sort === 'price_desc') {
+      order = [['price', 'DESC'], ['name', 'ASC']];
+    } else if (sort === 'rating_desc') {
+      order = [
+        ['averageRating', 'DESC'],
+        ['ratingCount', 'DESC'],
+        ['name', 'ASC'],
+      ];
+    }
+
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 12));
+    const safePage = Math.max(1, Number(page) || 1);
+    const offset = (safePage - 1) * safeLimit;
+
+    const { rows, count } = await Product.findAndCountAll({
+      where,
+      order,
+      limit: safeLimit,
+      offset,
+    });
+    const total = Number(count || 0);
+    return {
+      products: rows,
+      pagination: {
+        page: safePage,
+        limit: safeLimit,
+        total,
+        hasMore: offset + rows.length < total,
+      },
+    };
+  }
+
+  async findRatingsForOrder(orderId) {
+    return ProductRating.findAll({
+      where: { orderId },
+      attributes: ['productId', 'rating', 'review'],
+      raw: true,
+    });
   }
 
   async findProductsForOrder(hotelId, productIds, transaction) {
@@ -93,6 +202,7 @@ class CustomerRepository {
         { model: OrderItem, as: 'items' },
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
         { model: Hotel, as: 'hotel', attributes: ['id', 'name', 'slug', 'currency'] },
+        { model: Waiter, as: 'waiter', attributes: ['id', 'name', 'phone', 'photoUrl'] },
       ],
     });
   }
@@ -165,6 +275,7 @@ class CustomerRepository {
         { model: OrderItem, as: 'items' },
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
         { model: Hotel, as: 'hotel', attributes: ['id', 'name', 'slug', 'currency'] },
+        { model: Waiter, as: 'waiter', attributes: ['id', 'name', 'phone', 'photoUrl'] },
       ],
       limit,
       offset,

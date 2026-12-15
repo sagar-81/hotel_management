@@ -14,6 +14,7 @@ const updateOrderStatusSchema = z
       OrderStatus.CANCELLED,
     ]),
     rejectionReason: z.string().trim().min(3).max(500).optional(),
+    waiterId: z.string().uuid().optional().nullable(),
   })
   .refine(
     (data) =>
@@ -24,4 +25,8 @@ const updateOrderStatusSchema = z
     },
   );
 
-module.exports = { updateOrderStatusSchema };
+const assignWaiterSchema = z.object({
+  waiterId: z.string().uuid().nullable(),
+});
+
+module.exports = { updateOrderStatusSchema, assignWaiterSchema };

@@ -5,9 +5,13 @@ const decimalString = z
   .string()
   .regex(/^\d{1,8}(\.\d{1,2})?$/, 'Must be a valid decimal price (e.g. 12.50)');
 
+const signedDecimalString = z
+  .string()
+  .regex(/^-?\d{1,8}(\.\d{1,2})?$/, 'Must be a valid decimal price adjustment (e.g. 60.00 or -60.00)');
+
 const variantSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  priceDelta: decimalString.default('0.00'),
+  priceDelta: signedDecimalString.default('0.00'),
   isDefault: z.boolean().default(false),
 });
 

@@ -32,6 +32,12 @@ router.get(
 );
 
 router.get(
+  '/hotels/:hotelId/products',
+  validateRequest({ params: hotelIdParamSchema }),
+  (req, res, next) => customerController.searchPublicProducts(req, res, next),
+);
+
+router.get(
   '/hotels/:slug/policies',
   validateRequest({ params: hotelSlugParamSchema }),
   (req, res, next) => supportController.getPublicPolicies(req, res, next),

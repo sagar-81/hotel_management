@@ -4,10 +4,11 @@ const { corsOptions } = require('../config/cors');
 const { logger } = require('../config/logger');
 const {
   MessageDeliveryStatus,
+  OrderStatus,
   UserRole,
 } = require('../core/constants/roles');
 const { verifyAccessToken } = require('../core/utils/jwt');
-const { SupportMessage } = require('../database/models');
+const { Order, SupportMessage } = require('../database/models');
 
 let ioInstance = null;
 
@@ -54,6 +55,7 @@ function initializeSocketIO(server) {
     if (user?.role === UserRole.HOTEL_VENDOR && user.hotelId) {
       const hotelRoom = `hotel:${user.hotelId}`;
       void socket.join(hotelRoom);
+      void emitHotelPendingCount(user.hotelId, socket);
       logger.debug({ socketId: socket.id, hotelRoom }, 'Vendor joined hotel room');
     }
 
@@ -175,7 +177,28 @@ function getSocketIO() {
   return ioInstance;
 }
 
+async function emitHotelPendingCount(hotelId, targetSocket = null) {
+  if (!hotelId || (!ioInstance && !targetSocket)) return;
+  try {
+    const pendingCount = await Order.count({
+      where: {
+        hotelId,
+        status: OrderStatus.PENDING,
+      },
+    });
+    const payload = { hotelId, pendingCount };
+    if (targetSocket) {
+      targetSocket.emit('order:pending_count', payload);
+    } else if (ioInstance) {
+      ioInstance.to(`hotel:${hotelId}`).emit('order:pending_count', payload);
+    }
+  } catch (err) {
+    logger.debug({ err, hotelId }, 'emitHotelPendingCount skipped');
+  }
+}
+
 module.exports = {
   initializeSocketIO,
   getSocketIO,
+  emitHotelPendingCount,
 };

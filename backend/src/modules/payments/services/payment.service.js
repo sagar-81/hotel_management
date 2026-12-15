@@ -18,7 +18,7 @@ const {
   razorpayProvider,
 } = require('../../payment-gateways/providers/razorpay.provider');
 const { notificationService } = require('../../notifications/services/notification.service');
-const { getSocketIO } = require('../../../realtime/socket');
+const { getSocketIO, emitHotelPendingCount } = require('../../../realtime/socket');
 const { paymentRepository } = require('../repositories/payment.repository');
 
 function generateReceiptNumber() {
@@ -197,6 +197,7 @@ class PaymentService {
       };
       io.to(`hotel:${tx.hotelId}`).emit('order:status_updated', payload);
       io.to(`order:${result.order.id}`).emit('order:status_updated', payload);
+      void emitHotelPendingCount(tx.hotelId);
     }
 
     return {
@@ -267,6 +268,7 @@ class PaymentService {
       };
       io.to(`hotel:${hotelId}`).emit('order:status_updated', payload);
       io.to(`order:${order.id}`).emit('order:status_updated', payload);
+      void emitHotelPendingCount(hotelId);
     }
 
     return result;

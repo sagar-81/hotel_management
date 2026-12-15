@@ -9,6 +9,7 @@ const {
   Hotel,
   Order,
   OrderItem,
+  Waiter,
 } = require('../../../database/models');
 
 class OrderRepository {
@@ -44,6 +45,11 @@ class OrderRepository {
       include: [
         { model: OrderItem, as: 'items' },
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
+        {
+          model: Waiter,
+          as: 'waiter',
+          attributes: ['id', 'name', 'phone', 'photoUrl'],
+        },
       ],
       limit,
       offset: (page - 1) * limit,
@@ -101,6 +107,11 @@ class OrderRepository {
       include: [
         { model: OrderItem, as: 'items' },
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
+        {
+          model: Waiter,
+          as: 'waiter',
+          attributes: ['id', 'name', 'phone', 'photoUrl'],
+        },
       ],
     });
   }
@@ -126,6 +137,8 @@ class OrderRepository {
       served,
       todaySalesRaw,
       yesterdaySalesRaw,
+      totalSalesRaw,
+      totalPaidOrders,
       totalTables,
       activeTables,
     ] = await Promise.all([
@@ -169,6 +182,18 @@ class OrderRepository {
           createdAt: { [Op.between]: [yesterdayStart, yesterdayEnd] },
         },
       }),
+      Order.sum('totalAmount', {
+        where: {
+          hotelId,
+          status: OrderStatus.PAID,
+        },
+      }),
+      Order.count({
+        where: {
+          hotelId,
+          status: OrderStatus.PAID,
+        },
+      }),
       DiningTable.count({ where: { hotelId } }),
       DiningTable.count({ where: { hotelId, isActive: true } }),
     ]);
@@ -185,6 +210,8 @@ class OrderRepository {
       served,
       todaySales: Number(todaySalesRaw || 0).toFixed(2),
       yesterdaySales: Number(yesterdaySalesRaw || 0).toFixed(2),
+      totalSales: Number(totalSalesRaw || 0).toFixed(2),
+      totalPaidOrders,
       totalTables,
       activeTables,
     };
