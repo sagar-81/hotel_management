@@ -1,6 +1,8 @@
 const UserRole = Object.freeze({
   ADMIN: 'ADMIN',
   HOTEL_VENDOR: 'HOTEL_VENDOR',
+  WAITER: 'WAITER',
+  KITCHEN_STAFF: 'KITCHEN_STAFF',
   CUSTOMER: 'CUSTOMER',
 });
 
@@ -175,9 +177,9 @@ const OrderStatus = Object.freeze({
 
 const ALLOWED_ORDER_TRANSITIONS = Object.freeze({
   [OrderStatus.PENDING]: [OrderStatus.ACCEPTED, OrderStatus.REJECTED, OrderStatus.CANCELLED],
-  [OrderStatus.ACCEPTED]: [OrderStatus.PREPARING, OrderStatus.CANCELLED],
-  [OrderStatus.PREPARING]: [OrderStatus.READY, OrderStatus.CANCELLED],
-  [OrderStatus.READY]: [OrderStatus.SERVED],
+  [OrderStatus.ACCEPTED]: [OrderStatus.PREPARING, OrderStatus.PAID, OrderStatus.CANCELLED],
+  [OrderStatus.PREPARING]: [OrderStatus.READY, OrderStatus.PAID, OrderStatus.CANCELLED],
+  [OrderStatus.READY]: [OrderStatus.SERVED, OrderStatus.PAID],
   [OrderStatus.SERVED]: [OrderStatus.PAYMENT_PENDING, OrderStatus.PAID],
   [OrderStatus.PAYMENT_PENDING]: [OrderStatus.PAID, OrderStatus.CANCELLED],
   [OrderStatus.PAID]: [OrderStatus.REFUND_PENDING],

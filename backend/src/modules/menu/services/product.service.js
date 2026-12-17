@@ -52,6 +52,7 @@ class ProductService {
       hotelId,
       categoryId: input.categoryId,
       name: input.name,
+      nameLocal: input.nameLocal ?? null,
       description: input.description ?? null,
       dietaryType: input.dietaryType,
       mealCourse: input.mealCourse,

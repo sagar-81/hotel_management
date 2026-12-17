@@ -400,7 +400,7 @@ router.post('/uploads/image', async (req, res, next) => {
     const fullUrl = `${req.protocol}://${req.get('host')}${publicPath}`;
     sendCreated(
       res,
-      { url: fullUrl, path: publicPath, fileName },
+      { url: publicPath, absoluteUrl: fullUrl, path: publicPath, fileName },
       'Image uploaded successfully',
     );
   } catch (error) {

@@ -186,15 +186,21 @@ function initializeAssociations() {
   Hotel.hasMany(Coupon, { foreignKey: 'hotelId', as: 'coupons' });
   Coupon.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
 
-  // Hotel <-> KitchenStaff
+  // Hotel <-> KitchenStaff <-> User
   Hotel.hasMany(KitchenStaff, { foreignKey: 'hotelId', as: 'kitchenStaff' });
   KitchenStaff.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
+  User.hasOne(KitchenStaff, { foreignKey: 'userId', as: 'kitchenProfile' });
+  KitchenStaff.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
-  // Hotel <-> Waiter <-> Order
+  // Hotel <-> Waiter <-> Order / DiningTable / User
   Hotel.hasMany(Waiter, { foreignKey: 'hotelId', as: 'waiters' });
   Waiter.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
+  User.hasOne(Waiter, { foreignKey: 'userId', as: 'waiterProfile' });
+  Waiter.belongsTo(User, { foreignKey: 'userId', as: 'user' });
   Waiter.hasMany(Order, { foreignKey: 'waiterId', as: 'orders' });
   Order.belongsTo(Waiter, { foreignKey: 'waiterId', as: 'waiter' });
+  Waiter.hasMany(DiningTable, { foreignKey: 'defaultWaiterId', as: 'assignedTables' });
+  DiningTable.belongsTo(Waiter, { foreignKey: 'defaultWaiterId', as: 'defaultWaiter' });
 
   associationsInitialized = true;
 }

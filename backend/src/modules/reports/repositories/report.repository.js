@@ -5,10 +5,12 @@ const {
   TransactionType,
 } = require('../../../core/constants/roles');
 const {
+  DiningTable,
   Hotel,
   Order,
   OrderItem,
   PaymentTransaction,
+  Waiter,
 } = require('../../../database/models');
 
 class ReportRepository {
@@ -114,6 +116,7 @@ class ReportRepository {
       grossSalesRaw,
       methodBreakdownRaw,
       bestSellingRaw,
+      periodOrders,
     ] = await Promise.all([
       Order.count({ where: orderWhere }),
       Order.count({ where: { ...orderWhere, status: OrderStatus.PAID } }),
@@ -123,7 +126,9 @@ class ReportRepository {
           status: { [Op.in]: [OrderStatus.CANCELLED, OrderStatus.REJECTED] },
         },
       }),
-      PaymentTransaction.sum('amount', { where: txWhere }),
+      Order.sum('totalAmount', {
+        where: { ...orderWhere, status: OrderStatus.PAID },
+      }),
       PaymentTransaction.findAll({
         attributes: [
           'paymentMethod',
@@ -158,13 +163,83 @@ class ReportRepository {
         limit: 10,
         raw: true,
       }),
+      Order.findAll({
+        where: orderWhere,
+        attributes: [
+          'id',
+          'status',
+          'totalAmount',
+          'taxAmount',
+          'tipAmount',
+          'discountAmount',
+          'waiterId',
+          'createdAt',
+        ],
+        include: [
+          { model: Waiter, as: 'waiter', attributes: ['id', 'name'] },
+        ],
+        order: [['createdAt', 'ASC']],
+      }),
     ]);
+
+    let taxCents = 0;
+    let tipCents = 0;
+    let discountCents = 0;
+    const hourMap = new Map();
+    const dayMap = new Map();
+    const waiterMap = new Map();
+
+    for (const o of periodOrders) {
+      const isPaid = o.status === OrderStatus.PAID;
+      const amtCents = Math.round(Number(o.totalAmount || 0) * 100);
+      if (isPaid) {
+        taxCents += Math.round(Number(o.taxAmount || 0) * 100);
+        tipCents += Math.round(Number(o.tipAmount || 0) * 100);
+        discountCents += Math.round(Number(o.discountAmount || 0) * 100);
+      }
+
+      const d = new Date(o.createdAt);
+      const hour = d.getHours();
+      const hourEntry = hourMap.get(hour) || { hour, orders: 0, paidRevenueCents: 0 };
+      hourEntry.orders += 1;
+      if (isPaid) hourEntry.paidRevenueCents += amtCents;
+      hourMap.set(hour, hourEntry);
+
+      const dayKey = d.toISOString().slice(0, 10);
+      const dayEntry = dayMap.get(dayKey) || { date: dayKey, orders: 0, paidOrders: 0, revenueCents: 0 };
+      dayEntry.orders += 1;
+      if (isPaid) {
+        dayEntry.paidOrders += 1;
+        dayEntry.revenueCents += amtCents;
+      }
+      dayMap.set(dayKey, dayEntry);
+
+      if (o.waiter) {
+        const wKey = o.waiter.id;
+        const wEntry = waiterMap.get(wKey) || {
+          waiterId: o.waiter.id,
+          name: o.waiter.name,
+          ordersCount: 0,
+          revenueCents: 0,
+        };
+        wEntry.ordersCount += 1;
+        if (isPaid) wEntry.revenueCents += amtCents;
+        waiterMap.set(wKey, wEntry);
+      }
+    }
+
+    const avgOrderValue =
+      paidOrders > 0 ? Number(grossSalesRaw || 0) / paidOrders : 0;
 
     return {
       totalOrders,
       paidOrders,
       cancelledOrders,
       grossSales: Number(grossSalesRaw || 0).toFixed(2),
+      averageOrderValue: avgOrderValue.toFixed(2),
+      totalTaxCollected: (taxCents / 100).toFixed(2),
+      totalTipsCollected: (tipCents / 100).toFixed(2),
+      totalDiscountsGiven: (discountCents / 100).toFixed(2),
       paymentMethodBreakdown: methodBreakdownRaw.map((row) => ({
         paymentMethod: row.paymentMethod,
         count: Number(row.count),
@@ -176,7 +251,46 @@ class ReportRepository {
         totalQuantity: Number(row.totalQuantity),
         totalRevenue: Number(row.totalRevenue || 0).toFixed(2),
       })),
+      peakHours: Array.from(hourMap.values())
+        .sort((a, b) => a.hour - b.hour)
+        .map((h) => ({
+          hour: h.hour,
+          label: `${String(h.hour).padStart(2, '0')}:00`,
+          orders: h.orders,
+          revenue: (h.paidRevenueCents / 100).toFixed(2),
+        })),
+      dailyTrend: Array.from(dayMap.values())
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((d) => ({
+          date: d.date,
+          orders: d.orders,
+          paidOrders: d.paidOrders,
+          revenue: (d.revenueCents / 100).toFixed(2),
+        })),
+      waiterPerformance: Array.from(waiterMap.values())
+        .sort((a, b) => b.ordersCount - a.ordersCount)
+        .map((w) => ({
+          waiterId: w.waiterId,
+          name: w.name,
+          ordersCount: w.ordersCount,
+          revenue: (w.revenueCents / 100).toFixed(2),
+        })),
     };
+  }
+
+  async findOrdersForExport(from, to, hotelId) {
+    return Order.findAll({
+      where: {
+        hotelId,
+        createdAt: { [Op.between]: [from, to] },
+      },
+      include: [
+        { model: DiningTable, as: 'table', attributes: ['tableNumber'] },
+        { model: Waiter, as: 'waiter', attributes: ['name'] },
+      ],
+      order: [['createdAt', 'DESC']],
+      limit: 5000,
+    });
   }
 
   async findTransactionsForExport(from, to, hotelId) {

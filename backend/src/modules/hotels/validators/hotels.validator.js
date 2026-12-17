@@ -34,8 +34,8 @@ const createHotelSchema = z.object({
   state: z.string().trim().max(100).optional().nullable(),
   country: z.string().trim().max(100).optional().nullable(),
   postalCode: z.string().trim().max(20).optional().nullable(),
-  logoUrl: z.string().trim().url().max(512).optional().nullable(),
-  coverImageUrl: z.string().trim().url().max(512).optional().nullable(),
+  logoUrl: z.string().trim().max(512).optional().nullable(),
+  coverImageUrl: z.string().trim().max(512).optional().nullable(),
   images: z.array(z.string().trim().min(1).max(512)).max(5).optional(),
   category: z.string().trim().max(80).optional().nullable(),
   currency: z.string().trim().length(3).toUpperCase().default('INR'),
@@ -77,8 +77,8 @@ const updateHotelSchema = z.object({
   state: z.string().trim().max(100).optional().nullable(),
   country: z.string().trim().max(100).optional().nullable(),
   postalCode: z.string().trim().max(20).optional().nullable(),
-  logoUrl: z.string().trim().url().max(512).optional().nullable(),
-  coverImageUrl: z.string().trim().url().max(512).optional().nullable(),
+  logoUrl: z.string().trim().max(512).optional().nullable(),
+  coverImageUrl: z.string().trim().max(512).optional().nullable(),
   images: z.array(z.string().trim().min(1).max(512)).max(5).optional(),
   category: z.string().trim().max(80).optional().nullable(),
   currency: z.string().trim().length(3).toUpperCase().optional(),
@@ -92,6 +92,20 @@ const updateHotelSchema = z.object({
   upiId: z.string().trim().max(120).optional().nullable(),
   upiPayeeName: z.string().trim().max(150).optional().nullable(),
   paymentMode: z.enum(['DIRECT_UPI', 'RAZORPAY']).optional(),
+  openTime: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Open time must be HH:mm (e.g. 09:00)')
+    .optional()
+    .nullable(),
+  closeTime: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Close time must be HH:mm (e.g. 21:00)')
+    .optional()
+    .nullable(),
+  closingAlertMinutes: z.coerce.number().int().min(0).max(180).optional(),
+  lastOrderCutoffMinutes: z.coerce.number().int().min(0).max(120).optional(),
 });
 
 const updateHotelStatusSchema = z.object({

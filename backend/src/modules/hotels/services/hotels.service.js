@@ -114,11 +114,12 @@ class HotelsService {
           state: input.state ?? null,
           country: input.country ?? null,
           postalCode: input.postalCode ?? null,
-          logoUrl: input.logoUrl ?? null,
+          logoUrl: input.logoUrl?.trim() || null,
           coverImageUrl:
-            Array.isArray(input.images) && input.images.length > 0
+            input.coverImageUrl?.trim() ||
+            (Array.isArray(input.images) && input.images.length > 0
               ? input.images[0]
-              : input.coverImageUrl ?? null,
+              : null),
           images: Array.isArray(input.images) ? input.images.slice(0, 5) : [],
           category: input.category ?? null,
           currency: input.currency,
@@ -170,9 +171,17 @@ class HotelsService {
     }
 
     const patch = { ...input };
+    if (input.logoUrl !== undefined) {
+      patch.logoUrl = input.logoUrl?.trim() || null;
+    }
+    if (input.coverImageUrl !== undefined) {
+      patch.coverImageUrl = input.coverImageUrl?.trim() || null;
+    }
     if (Array.isArray(input.images)) {
       patch.images = input.images.slice(0, 5);
-      patch.coverImageUrl = patch.images[0] ?? null;
+      if (input.coverImageUrl === undefined && !hotel.coverImageUrl) {
+        patch.coverImageUrl = patch.images[0] ?? null;
+      }
     }
 
     const updated = await this.repo.update(hotel, patch);

@@ -44,6 +44,8 @@ class OrderController {
         req.tenantId,
         String(req.params.id),
         req.body,
+        req.user?.role,
+        req.user?.id ?? null,
       );
       sendSuccess(res, updated, 'Order status updated successfully');
     } catch (error) {
@@ -59,6 +61,19 @@ class OrderController {
         req.body.waiterId ?? null,
       );
       sendSuccess(res, updated, 'Waiter assigned to order successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async transferTable(req, res, next) {
+    try {
+      const updated = await orderService.transferOrderTable(
+        req.tenantId,
+        String(req.params.id),
+        req.body.tableId,
+      );
+      sendSuccess(res, updated, 'Order transferred to new table successfully');
     } catch (error) {
       next(error);
     }

@@ -15,6 +15,15 @@ const updateOrderStatusSchema = z
     ]),
     rejectionReason: z.string().trim().min(3).max(500).optional(),
     waiterId: z.string().uuid().optional().nullable(),
+    paymentSplit: z
+      .object({
+        cashAmount: z.coerce.number().min(0).optional(),
+        upiAmount: z.coerce.number().min(0).optional(),
+        splitCount: z.coerce.number().int().min(1).max(20).optional(),
+        note: z.string().trim().max(200).optional(),
+      })
+      .optional()
+      .nullable(),
   })
   .refine(
     (data) =>
@@ -29,4 +38,12 @@ const assignWaiterSchema = z.object({
   waiterId: z.string().uuid().nullable(),
 });
 
-module.exports = { updateOrderStatusSchema, assignWaiterSchema };
+const transferTableSchema = z.object({
+  tableId: z.string().uuid('Valid destination tableId is required'),
+});
+
+module.exports = {
+  updateOrderStatusSchema,
+  assignWaiterSchema,
+  transferTableSchema,
+};

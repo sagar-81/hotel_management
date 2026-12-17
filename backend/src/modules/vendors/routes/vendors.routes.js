@@ -3,9 +3,25 @@ const fs = require('fs/promises');
 const path = require('path');
 const { Router } = require('express');
 const { UserRole } = require('../../../core/constants/roles');
-const { NotFoundError, ValidationError } = require('../../../core/errors/AppError');
+const {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} = require('../../../core/errors/AppError');
+const { hashPassword } = require('../../../core/utils/password');
+const { startOfDay } = require('../../../core/utils/dateRange');
 const { sendCreated, sendSuccess } = require('../../../core/utils/response');
-const { Hotel, KitchenStaff, Waiter } = require('../../../database/models');
+const { Op } = require('sequelize');
+const {
+  DiningTable,
+  Hotel,
+  HotelUser,
+  KitchenStaff,
+  Order,
+  sequelize,
+  User,
+  Waiter,
+} = require('../../../database/models');
 const { couponService } = require('../../coupons/coupon.service');
 const {
   authenticate,
@@ -31,9 +47,121 @@ const router = Router();
 
 router.use(
   authenticate,
-  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.ADMIN),
+  authorizeRoles(
+    UserRole.HOTEL_VENDOR,
+    UserRole.WAITER,
+    UserRole.KITCHEN_STAFF,
+    UserRole.ADMIN,
+  ),
   requireTenantAccess({ paramKey: 'hotelId' }),
 );
+
+const requireManagerOrAdmin = authorizeRoles(
+  UserRole.HOTEL_VENDOR,
+  UserRole.ADMIN,
+);
+
+const requireManagerOnWrite = (req, res, next) =>
+  req.method === 'GET' ? next() : requireManagerOrAdmin(req, res, next);
+
+function formatStaffView(record) {
+  const plain = record.toJSON ? record.toJSON() : { ...record };
+  const userObj = plain.user || null;
+  delete plain.user;
+  return {
+    ...plain,
+    loginEmail: userObj?.email ?? null,
+    hasLoginAccess: Boolean(plain.userId && userObj),
+  };
+}
+
+async function upsertStaffLoginUser({
+  hotelId,
+  existingUserId,
+  role,
+  name,
+  phone,
+  isActive,
+  loginEmail,
+  loginPassword,
+  transaction,
+}) {
+  const cleanEmail = loginEmail ? String(loginEmail).trim().toLowerCase() : '';
+  const rawPass = loginPassword ? String(loginPassword) : '';
+
+  if (!cleanEmail && !rawPass && !existingUserId) {
+    return null;
+  }
+
+  if (existingUserId) {
+    const user = await User.findByPk(existingUserId, { transaction });
+    if (user) {
+      const userPatch = {
+        fullName: name,
+        phone,
+        isActive: isActive !== false,
+      };
+      if (cleanEmail && cleanEmail !== user.email) {
+        const dup = await User.findOne({
+          where: { email: cleanEmail, id: { [Op.ne]: user.id } },
+          transaction,
+        });
+        if (dup) {
+          throw new ConflictError('A login account with this email already exists.');
+        }
+        userPatch.email = cleanEmail;
+      }
+      if (rawPass) {
+        if (rawPass.length < 8) {
+          throw new ValidationError('Login password must be at least 8 characters.');
+        }
+        userPatch.passwordHash = await hashPassword(rawPass);
+      }
+      await user.update(userPatch, { transaction });
+      return user.id;
+    }
+  }
+
+  if (!cleanEmail) {
+    return existingUserId ?? null;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new ValidationError('Please provide a valid login email for staff access.');
+  }
+  if (rawPass.length < 8) {
+    throw new ValidationError('Staff login password must be at least 8 characters.');
+  }
+
+  const existing = await User.findOne({ where: { email: cleanEmail }, transaction });
+  if (existing) {
+    throw new ConflictError('A login account with this email already exists.');
+  }
+
+  const passwordHash = await hashPassword(rawPass);
+  const createdUser = await User.create(
+    {
+      email: cleanEmail,
+      passwordHash,
+      fullName: name,
+      phone,
+      role,
+      isActive: isActive !== false,
+    },
+    { transaction },
+  );
+
+  await HotelUser.create(
+    {
+      hotelId,
+      userId: createdUser.id,
+      isPrimaryOwner: false,
+      isActive: true,
+    },
+    { transaction },
+  );
+
+  return createdUser.id;
+}
 
 /**
  * @swagger
@@ -54,9 +182,151 @@ router.use(
  *       200:
  *         description: Vendor dashboard retrieved
  */
-router.get('/dashboard', (req, res, next) =>
+router.get('/dashboard', requireManagerOrAdmin, (req, res, next) =>
   vendorsController.getDashboard(req, res, next),
 );
+
+/**
+ * Logged-in Waiter / Kitchen Staff / Vendor own profile + photo + stats.
+ */
+router.get('/staff/me', async (req, res, next) => {
+  try {
+    const [user, hotel, waiterProfile, kitchenProfile] = await Promise.all([
+      User.findByPk(req.user.id, {
+        attributes: ['id', 'email', 'fullName', 'phone', 'role', 'isActive'],
+      }),
+      Hotel.findByPk(req.tenantId, {
+        attributes: ['id', 'name', 'hotelCode', 'logoUrl', 'address', 'city'],
+      }),
+      Waiter.findOne({
+        where: { hotelId: req.tenantId, userId: req.user.id },
+        include: [
+          {
+            model: DiningTable,
+            as: 'assignedTables',
+            attributes: ['id', 'tableNumber', 'capacity'],
+            required: false,
+          },
+        ],
+      }),
+      KitchenStaff.findOne({
+        where: { hotelId: req.tenantId, userId: req.user.id },
+      }),
+    ]);
+
+    let stats = { todayOrders: 0, totalOrders: 0, todaySales: '0.00' };
+    if (waiterProfile) {
+      const todayStart = startOfDay(new Date());
+      const [todayOrders, totalOrders, todaySalesRaw] = await Promise.all([
+        Order.count({
+          where: {
+            hotelId: req.tenantId,
+            waiterId: waiterProfile.id,
+            createdAt: { [Op.gte]: todayStart },
+          },
+        }),
+        Order.count({
+          where: { hotelId: req.tenantId, waiterId: waiterProfile.id },
+        }),
+        Order.sum('totalAmount', {
+          where: {
+            hotelId: req.tenantId,
+            waiterId: waiterProfile.id,
+            status: 'PAID',
+            createdAt: { [Op.gte]: todayStart },
+          },
+        }),
+      ]);
+      stats = {
+        todayOrders,
+        totalOrders,
+        todaySales: Number(todaySalesRaw || 0).toFixed(2),
+      };
+    }
+
+    sendSuccess(
+      res,
+      {
+        user,
+        hotel,
+        waiterProfile,
+        kitchenProfile,
+        stats,
+      },
+      'Staff profile retrieved successfully',
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/staff/me', async (req, res, next) => {
+  try {
+    const user = await User.findByPk(req.user.id);
+    if (!user) throw new NotFoundError('User not found');
+
+    const waiterProfile = await Waiter.findOne({
+      where: { hotelId: req.tenantId, userId: req.user.id },
+    });
+    const kitchenProfile = await KitchenStaff.findOne({
+      where: { hotelId: req.tenantId, userId: req.user.id },
+    });
+
+    const name = req.body?.name ? String(req.body.name).trim() : undefined;
+    const phoneDigits = req.body?.phone
+      ? String(req.body.phone).replace(/\D/g, '')
+      : undefined;
+    const phone =
+      phoneDigits && phoneDigits.length >= 10
+        ? phoneDigits.slice(-10)
+        : undefined;
+    const photoUrl =
+      req.body?.photoUrl !== undefined
+        ? req.body.photoUrl
+          ? String(req.body.photoUrl).trim()
+          : null
+        : undefined;
+
+    await sequelize.transaction(async (transaction) => {
+      if (name || phone) {
+        await user.update(
+          {
+            ...(name ? { fullName: name } : {}),
+            ...(phone ? { phone } : {}),
+          },
+          { transaction },
+        );
+      }
+      if (waiterProfile) {
+        await waiterProfile.update(
+          {
+            ...(name ? { name } : {}),
+            ...(phone ? { phone } : {}),
+            ...(photoUrl !== undefined ? { photoUrl } : {}),
+          },
+          { transaction },
+        );
+      }
+      if (kitchenProfile) {
+        await kitchenProfile.update(
+          {
+            ...(name ? { name } : {}),
+            ...(phone ? { phone } : {}),
+          },
+          { transaction },
+        );
+      }
+    });
+
+    sendSuccess(
+      res,
+      { user, waiterProfile, kitchenProfile },
+      'Profile updated successfully',
+    );
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * @swagger
@@ -88,6 +358,7 @@ router.get('/profile', (req, res, next) =>
  */
 router.put(
   '/profile',
+  requireManagerOrAdmin,
   validateRequest({ body: updateHotelSchema }),
   (req, res, next) => vendorsController.updateProfile(req, res, next),
 );
@@ -158,7 +429,7 @@ router.post('/uploads/image', async (req, res, next) => {
     const fullUrl = `${req.protocol}://${req.get('host')}${publicPath}`;
     sendCreated(
       res,
-      { url: fullUrl, path: publicPath, fileName },
+      { url: publicPath, absoluteUrl: fullUrl, path: publicPath, fileName },
       'Image uploaded successfully',
     );
   } catch (error) {
@@ -167,7 +438,7 @@ router.post('/uploads/image', async (req, res, next) => {
 });
 
 // Dynamic Billing Settings (GST toggle & Platform Fee)
-router.get('/billing-settings', async (req, res, next) => {
+router.get('/billing-settings', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const hotel = await Hotel.findByPk(req.tenantId);
     if (!hotel) throw new NotFoundError('Hotel not found');
@@ -186,7 +457,7 @@ router.get('/billing-settings', async (req, res, next) => {
   }
 });
 
-router.put('/billing-settings', async (req, res, next) => {
+router.put('/billing-settings', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const hotel = await Hotel.findByPk(req.tenantId);
     if (!hotel) throw new NotFoundError('Hotel not found');
@@ -229,7 +500,7 @@ router.put('/billing-settings', async (req, res, next) => {
 });
 
 // Hotel Coupons CRUD
-router.get('/coupons', async (req, res, next) => {
+router.get('/coupons', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const coupons = await couponService.listByHotel(req.tenantId);
     sendSuccess(res, coupons, 'Coupons retrieved successfully');
@@ -238,7 +509,7 @@ router.get('/coupons', async (req, res, next) => {
   }
 });
 
-router.post('/coupons', async (req, res, next) => {
+router.post('/coupons', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const coupon = await couponService.create(req.tenantId, req.body);
     sendCreated(res, coupon, 'Coupon created successfully');
@@ -247,7 +518,7 @@ router.post('/coupons', async (req, res, next) => {
   }
 });
 
-router.put('/coupons/:id', async (req, res, next) => {
+router.put('/coupons/:id', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const coupon = await couponService.update(
       req.tenantId,
@@ -260,7 +531,7 @@ router.put('/coupons/:id', async (req, res, next) => {
   }
 });
 
-router.delete('/coupons/:id', async (req, res, next) => {
+router.delete('/coupons/:id', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const result = await couponService.remove(
       req.tenantId,
@@ -272,20 +543,23 @@ router.delete('/coupons/:id', async (req, res, next) => {
   }
 });
 
-// Kitchen Staff CRUD (name + 10-digit mobile number, no photo required)
+// Kitchen Staff CRUD (name + 10-digit mobile number + optional restricted login)
 router.get('/kitchen-staff', async (req, res, next) => {
   try {
     const list = await KitchenStaff.findAll({
       where: { hotelId: req.tenantId },
+      include: [
+        { model: User, as: 'user', attributes: ['id', 'email', 'isActive'], required: false },
+      ],
       order: [['createdAt', 'ASC']],
     });
-    sendSuccess(res, list, 'Kitchen staff retrieved successfully');
+    sendSuccess(res, list.map(formatStaffView), 'Kitchen staff retrieved successfully');
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/kitchen-staff', async (req, res, next) => {
+router.post('/kitchen-staff', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const name = String(req.body?.name || '').trim();
     const digits = String(req.body?.phone || '').replace(/\D/g, '');
@@ -300,20 +574,42 @@ router.post('/kitchen-staff', async (req, res, next) => {
     }
     const phone = digits.slice(-10);
 
-    const created = await KitchenStaff.create({
-      hotelId: req.tenantId,
-      name,
-      phone,
-      roleLabel,
-      isActive: true,
+    const created = await sequelize.transaction(async (transaction) => {
+      const userId = await upsertStaffLoginUser({
+        hotelId: req.tenantId,
+        existingUserId: null,
+        role: UserRole.KITCHEN_STAFF,
+        name,
+        phone,
+        isActive: req.body?.isActive !== false,
+        loginEmail: req.body?.loginEmail,
+        loginPassword: req.body?.loginPassword,
+        transaction,
+      });
+
+      return KitchenStaff.create(
+        {
+          hotelId: req.tenantId,
+          userId,
+          name,
+          phone,
+          roleLabel,
+          isActive: req.body?.isActive !== false,
+        },
+        { transaction },
+      );
     });
-    sendCreated(res, created, 'Kitchen staff added successfully');
+
+    const full = await KitchenStaff.findByPk(created.id, {
+      include: [{ model: User, as: 'user', attributes: ['id', 'email', 'isActive'], required: false }],
+    });
+    sendCreated(res, formatStaffView(full || created), 'Kitchen staff added successfully');
   } catch (error) {
     next(error);
   }
 });
 
-router.put('/kitchen-staff/:id', async (req, res, next) => {
+router.put('/kitchen-staff/:id', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const staff = await KitchenStaff.findOne({
       where: { id: String(req.params.id), hotelId: req.tenantId },
@@ -344,41 +640,68 @@ router.put('/kitchen-staff/:id', async (req, res, next) => {
       patch.isActive = Boolean(req.body.isActive);
     }
 
-    await staff.update(patch);
-    sendSuccess(res, staff, 'Kitchen staff updated successfully');
+    await sequelize.transaction(async (transaction) => {
+      const userId = await upsertStaffLoginUser({
+        hotelId: req.tenantId,
+        existingUserId: staff.userId,
+        role: UserRole.KITCHEN_STAFF,
+        name: patch.name ?? staff.name,
+        phone: patch.phone ?? staff.phone,
+        isActive: patch.isActive !== undefined ? patch.isActive : staff.isActive,
+        loginEmail: req.body?.loginEmail,
+        loginPassword: req.body?.loginPassword,
+        transaction,
+      });
+      if (userId) patch.userId = userId;
+      await staff.update(patch, { transaction });
+    });
+
+    const full = await KitchenStaff.findByPk(staff.id, {
+      include: [{ model: User, as: 'user', attributes: ['id', 'email', 'isActive'], required: false }],
+    });
+    sendSuccess(res, formatStaffView(full || staff), 'Kitchen staff updated successfully');
   } catch (error) {
     next(error);
   }
 });
 
-router.delete('/kitchen-staff/:id', async (req, res, next) => {
+router.delete('/kitchen-staff/:id', requireManagerOrAdmin, async (req, res, next) => {
   try {
-    const deleted = await KitchenStaff.destroy({
+    const staff = await KitchenStaff.findOne({
       where: { id: String(req.params.id), hotelId: req.tenantId },
     });
-    if (!deleted) {
+    if (!staff) {
       throw new NotFoundError('Kitchen staff member not found');
     }
+    await sequelize.transaction(async (transaction) => {
+      if (staff.userId) {
+        await User.update({ isActive: false }, { where: { id: staff.userId }, transaction });
+      }
+      await staff.destroy({ transaction });
+    });
     sendSuccess(res, { deleted: true }, 'Kitchen staff removed successfully');
   } catch (error) {
     next(error);
   }
 });
 
-// Waiters CRUD (optional photo, name, 10-digit mobile number)
+// Waiters CRUD (photo, name, 10-digit mobile + optional restricted login)
 router.get('/waiters', async (req, res, next) => {
   try {
     const list = await Waiter.findAll({
       where: { hotelId: req.tenantId },
+      include: [
+        { model: User, as: 'user', attributes: ['id', 'email', 'isActive'], required: false },
+      ],
       order: [['createdAt', 'ASC']],
     });
-    sendSuccess(res, list, 'Waiters retrieved successfully');
+    sendSuccess(res, list.map(formatStaffView), 'Waiters retrieved successfully');
   } catch (error) {
     next(error);
   }
 });
 
-router.post('/waiters', async (req, res, next) => {
+router.post('/waiters', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const name = String(req.body?.name || '').trim();
     const digits = String(req.body?.phone || '').replace(/\D/g, '');
@@ -394,20 +717,42 @@ router.post('/waiters', async (req, res, next) => {
     }
     const phone = digits.slice(-10);
 
-    const created = await Waiter.create({
-      hotelId: req.tenantId,
-      name,
-      phone,
-      photoUrl: photoUrl || null,
-      isActive: req.body?.isActive !== false,
+    const created = await sequelize.transaction(async (transaction) => {
+      const userId = await upsertStaffLoginUser({
+        hotelId: req.tenantId,
+        existingUserId: null,
+        role: UserRole.WAITER,
+        name,
+        phone,
+        isActive: req.body?.isActive !== false,
+        loginEmail: req.body?.loginEmail,
+        loginPassword: req.body?.loginPassword,
+        transaction,
+      });
+
+      return Waiter.create(
+        {
+          hotelId: req.tenantId,
+          userId,
+          name,
+          phone,
+          photoUrl: photoUrl || null,
+          isActive: req.body?.isActive !== false,
+        },
+        { transaction },
+      );
     });
-    sendCreated(res, created, 'Waiter added successfully');
+
+    const full = await Waiter.findByPk(created.id, {
+      include: [{ model: User, as: 'user', attributes: ['id', 'email', 'isActive'], required: false }],
+    });
+    sendCreated(res, formatStaffView(full || created), 'Waiter added successfully');
   } catch (error) {
     next(error);
   }
 });
 
-router.put('/waiters/:id', async (req, res, next) => {
+router.put('/waiters/:id', requireManagerOrAdmin, async (req, res, next) => {
   try {
     const waiter = await Waiter.findOne({
       where: { id: String(req.params.id), hotelId: req.tenantId },
@@ -440,34 +785,58 @@ router.put('/waiters/:id', async (req, res, next) => {
       patch.isActive = Boolean(req.body.isActive);
     }
 
-    await waiter.update(patch);
-    sendSuccess(res, waiter, 'Waiter updated successfully');
+    await sequelize.transaction(async (transaction) => {
+      const userId = await upsertStaffLoginUser({
+        hotelId: req.tenantId,
+        existingUserId: waiter.userId,
+        role: UserRole.WAITER,
+        name: patch.name ?? waiter.name,
+        phone: patch.phone ?? waiter.phone,
+        isActive: patch.isActive !== undefined ? patch.isActive : waiter.isActive,
+        loginEmail: req.body?.loginEmail,
+        loginPassword: req.body?.loginPassword,
+        transaction,
+      });
+      if (userId) patch.userId = userId;
+      await waiter.update(patch, { transaction });
+    });
+
+    const full = await Waiter.findByPk(waiter.id, {
+      include: [{ model: User, as: 'user', attributes: ['id', 'email', 'isActive'], required: false }],
+    });
+    sendSuccess(res, formatStaffView(full || waiter), 'Waiter updated successfully');
   } catch (error) {
     next(error);
   }
 });
 
-router.delete('/waiters/:id', async (req, res, next) => {
+router.delete('/waiters/:id', requireManagerOrAdmin, async (req, res, next) => {
   try {
-    const deleted = await Waiter.destroy({
+    const waiter = await Waiter.findOne({
       where: { id: String(req.params.id), hotelId: req.tenantId },
     });
-    if (!deleted) {
+    if (!waiter) {
       throw new NotFoundError('Waiter not found');
     }
+    await sequelize.transaction(async (transaction) => {
+      if (waiter.userId) {
+        await User.update({ isActive: false }, { where: { id: waiter.userId }, transaction });
+      }
+      await waiter.destroy({ transaction });
+    });
     sendSuccess(res, { deleted: true }, 'Waiter removed successfully');
   } catch (error) {
     next(error);
   }
 });
 
-router.use('/categories', categoryRoutes);
-router.use('/products', productRoutes);
-router.use('/tables', tableRoutes);
+router.use('/categories', requireManagerOnWrite, categoryRoutes);
+router.use('/products', requireManagerOnWrite, productRoutes);
+router.use('/tables', requireManagerOnWrite, tableRoutes);
 router.use('/orders', vendorOrderRoutes);
-router.use('/payments', vendorPaymentRoutes);
+router.use('/payments', requireManagerOrAdmin, vendorPaymentRoutes);
 router.use('/notifications', vendorNotificationRoutes);
-router.use('/reports', vendorReportRoutes);
+router.use('/reports', requireManagerOrAdmin, vendorReportRoutes);
 router.use('/', vendorSupportRoutes);
 
 module.exports = { vendorRoutes: router };

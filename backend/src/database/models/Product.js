@@ -29,6 +29,11 @@ Product.init(
       type: DataTypes.STRING(150),
       allowNull: false,
     },
+    nameLocal: {
+      type: DataTypes.STRING(150),
+      allowNull: true,
+      field: 'name_local',
+    },
     description: {
       type: DataTypes.TEXT,
       allowNull: true,

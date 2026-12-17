@@ -1,12 +1,16 @@
 const { Router } = require('express');
+const QRCode = require('qrcode');
 const { z } = require('zod');
+const { NotFoundError, ValidationError } = require('../../../core/errors/AppError');
 const { validateRequest } = require('../../../core/middleware/validate.middleware');
 const { sendSuccess } = require('../../../core/utils/response');
 const { uuidParamSchema } = require('../../../core/validators/common.validator');
+const { getSocketIO } = require('../../../realtime/socket');
 const { couponService } = require('../../coupons/coupon.service');
 const { hotelIdParamSchema } = require('../../hotels/validators/hotels.validator');
 const { paymentController } = require('../../payments/controllers/payment.controller');
 const { supportController } = require('../../support/controllers/support.controller');
+const { customerRepository } = require('../repositories/customer.repository');
 const { customerController } = require('../controllers/customer.controller');
 
 const router = Router();
@@ -86,6 +90,67 @@ router.post(
         },
         'Coupon applied successfully',
       );
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+const callWaiterBodySchema = z.object({
+  reason: z.enum(['WAITER', 'WATER', 'BILL', 'CLEANING', 'CUSTOM']).default('WAITER'),
+  note: z.string().trim().max(200).optional(),
+});
+
+router.get('/upi-qr', async (req, res, next) => {
+  try {
+    const rawData = String(req.query.data || '').trim();
+    if (!rawData || !rawData.startsWith('upi://pay?') || rawData.length > 512) {
+      throw new ValidationError('Valid upi://pay URL is required');
+    }
+    const svg = await QRCode.toString(rawData, {
+      type: 'svg',
+      margin: 1,
+      color: { dark: '#0F172A', light: '#FFFFFF' },
+    });
+    sendSuccess(res, { svg }, 'UPI QR generated successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post(
+  '/qr/:token/call-waiter',
+  validateRequest({ params: qrTokenParamSchema, body: callWaiterBodySchema }),
+  async (req, res, next) => {
+    try {
+      const qr = await customerRepository.findActiveQrByToken(req.params.token);
+      if (!qr || !qr.hotel || !qr.table) {
+        throw new NotFoundError('Invalid or inactive QR code');
+      }
+      const reasonLabels = {
+        WAITER: 'Call Waiter',
+        WATER: 'Bring Drinking Water',
+        BILL: 'Bring Bill / Ready to Pay',
+        CLEANING: 'Clean Table',
+        CUSTOM: req.body.note || 'Assistance Needed',
+      };
+      const label = reasonLabels[req.body.reason] || 'Assistance Needed';
+      const payload = {
+        hotelId: qr.hotel.id,
+        tableId: qr.table.id,
+        tableNumber: qr.table.tableNumber,
+        reason: req.body.reason,
+        label,
+        note: req.body.note ?? null,
+        voiceAnnouncement: `Attention! Table ${qr.table.tableNumber} requested ${label}.`,
+        createdAt: new Date().toISOString(),
+      };
+      const io = getSocketIO();
+      if (io) {
+        io.to(`hotel:${qr.hotel.id}`).emit('table:call_waiter', payload);
+        io.to('admin:global').emit('table:call_waiter', payload);
+      }
+      sendSuccess(res, payload, 'Staff notified!');
     } catch (error) {
       next(error);
     }

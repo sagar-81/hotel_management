@@ -48,7 +48,7 @@ class OrderRepository {
         {
           model: Waiter,
           as: 'waiter',
-          attributes: ['id', 'name', 'phone', 'photoUrl'],
+          attributes: ['id', 'userId', 'name', 'phone', 'photoUrl'],
         },
       ],
       limit,
@@ -110,7 +110,7 @@ class OrderRepository {
         {
           model: Waiter,
           as: 'waiter',
-          attributes: ['id', 'name', 'phone', 'photoUrl'],
+          attributes: ['id', 'userId', 'name', 'phone', 'photoUrl'],
         },
       ],
     });

@@ -27,6 +27,13 @@ DiningTable.init(
       allowNull: false,
       defaultValue: 4,
     },
+    defaultWaiterId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      field: 'default_waiter_id',
+      references: { model: 'waiters', key: 'id' },
+      onDelete: 'SET NULL',
+    },
     isActive: {
       type: DataTypes.BOOLEAN,
       allowNull: false,

@@ -17,6 +17,7 @@ const placeCustomerOrderSchema = z
     guestPhone: z.string().trim().min(6).max(30).optional(),
     couponCode: z.string().trim().max(32).optional().nullable(),
     tipAmount: z.coerce.number().min(0).max(50000).optional().default(0),
+    isTakeaway: z.boolean().optional().default(false),
     items: z.array(orderItemInputSchema).min(1, 'At least one item is required').max(50),
     notes: z.string().trim().max(500).optional().nullable(),
   })

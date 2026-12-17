@@ -23,6 +23,7 @@ const addonSchema = z.object({
 const createProductSchema = z.object({
   categoryId: z.string().uuid('Valid categoryId is required'),
   name: z.string().trim().min(1).max(150),
+  nameLocal: z.string().trim().max(150).optional().nullable(),
   dietaryType: z.nativeEnum(DietaryType),
   mealCourse: z.nativeEnum(MealCourse).default(MealCourse.MAIN_COURSE),
   price: decimalString,
@@ -30,8 +31,8 @@ const createProductSchema = z.object({
   // Optional rich hotel/restaurant details
   description: z.string().trim().max(1000).optional().nullable(),
   spiceLevel: z.nativeEnum(SpiceLevel).optional().nullable(),
-  imageUrl: z.string().trim().url().max(512).optional().nullable(),
-  images: z.array(z.string().trim().url().max(512)).max(5).default([]),
+  imageUrl: z.string().trim().max(512).optional().nullable(),
+  images: z.array(z.string().trim().min(1).max(512)).max(5).default([]),
   preparationVideoUrl: z.string().trim().url().max(512).optional().nullable(),
   ingredients: z.array(z.string().trim().min(1).max(80)).default([]),
   preparationTimeMins: z.coerce.number().int().min(1).max(240).optional().nullable(),

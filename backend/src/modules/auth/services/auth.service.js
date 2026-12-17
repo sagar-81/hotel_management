@@ -44,7 +44,14 @@ class AuthService {
       throw new ForbiddenError('Account is deactivated');
     }
 
-    if (user.role !== expectedRole) {
+    const staffRoles = [
+      UserRole.HOTEL_VENDOR,
+      UserRole.WAITER,
+      UserRole.KITCHEN_STAFF,
+    ];
+    const allowedRoles =
+      expectedRole === UserRole.HOTEL_VENDOR ? staffRoles : [expectedRole];
+    if (!allowedRoles.includes(user.role)) {
       throw new ForbiddenError('Access denied for this login portal');
     }
 
@@ -188,10 +195,13 @@ class AuthService {
       throw new UnauthorizedError('User account not found or inactive');
     }
 
-    const hotelId =
-      user.role === UserRole.HOTEL_VENDOR
-        ? await this.repo.findActiveHotelIdForUser(user.id)
-        : null;
+    const hotelId = [
+      UserRole.HOTEL_VENDOR,
+      UserRole.WAITER,
+      UserRole.KITCHEN_STAFF,
+    ].includes(user.role)
+      ? await this.repo.findActiveHotelIdForUser(user.id)
+      : null;
 
     return toAuthUserView(user, hotelId);
   }
@@ -202,14 +212,20 @@ class AuthService {
   }
 
   async resolveHotelContext(userId, role) {
-    if (role !== UserRole.HOTEL_VENDOR) {
+    if (
+      ![
+        UserRole.HOTEL_VENDOR,
+        UserRole.WAITER,
+        UserRole.KITCHEN_STAFF,
+      ].includes(role)
+    ) {
       return null;
     }
 
     const hotelId = await this.repo.findActiveHotelIdForUser(userId);
     if (!hotelId) {
       throw new ForbiddenError(
-        'Vendor account is not assigned to an active hotel',
+        'Staff/Vendor account is not assigned to an active hotel',
       );
     }
 

@@ -6,6 +6,7 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  APP_NAME: z.string().min(1).default('DineEase'),
   PORT: z.coerce.number().int().positive().default(3000),
   API_PREFIX: z.string().min(1).default('/api/v1'),
   LOG_LEVEL: z

@@ -52,11 +52,18 @@ function initializeSocketIO(server) {
       logger.debug({ socketId: socket.id }, 'Admin joined admin rooms');
     }
 
-    if (user?.role === UserRole.HOTEL_VENDOR && user.hotelId) {
+    if (
+      [
+        UserRole.HOTEL_VENDOR,
+        UserRole.WAITER,
+        UserRole.KITCHEN_STAFF,
+      ].includes(user?.role) &&
+      user.hotelId
+    ) {
       const hotelRoom = `hotel:${user.hotelId}`;
       void socket.join(hotelRoom);
       void emitHotelPendingCount(user.hotelId, socket);
-      logger.debug({ socketId: socket.id, hotelRoom }, 'Vendor joined hotel room');
+      logger.debug({ socketId: socket.id, hotelRoom }, 'Hotel staff joined hotel room');
     }
 
     socket.on('hotel:join', (hotelId) => {

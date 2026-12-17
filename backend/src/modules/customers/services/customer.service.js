@@ -28,6 +28,7 @@ function toPublicProductDto(product) {
     id: product.id,
     categoryId: product.categoryId,
     name: product.name,
+    nameLocal: product.nameLocal ?? null,
     description: product.description ?? null,
     dietaryType: product.dietaryType,
     spiceLevel: product.spiceLevel ?? null,
@@ -58,7 +59,112 @@ function toPublicProductDto(product) {
   };
 }
 
+function parseHhMmToMinutes(hhmm) {
+  if (!hhmm || typeof hhmm !== 'string') return null;
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function formatMinutes12h(totalMins) {
+  const normalized = ((totalMins % 1440) + 1440) % 1440;
+  const h24 = Math.floor(normalized / 60);
+  const mins = normalized % 60;
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(mins).padStart(2, '0')} ${period}`;
+}
+
+function evaluateHotelTimingStatus(hotel, now = new Date()) {
+  const openMins = parseHhMmToMinutes(hotel?.openTime);
+  const closeMins = parseHhMmToMinutes(hotel?.closeTime);
+
+  if (openMins === null || closeMins === null || openMins === closeMins) {
+    return {
+      hasHours: false,
+      isOpen: true,
+      isClosingSoon: false,
+      status: 'OPEN',
+      minsToClose: null,
+      openTimeLabel: openMins !== null ? formatMinutes12h(openMins) : null,
+      closeTimeLabel: closeMins !== null ? formatMinutes12h(closeMins) : null,
+      message: null,
+    };
+  }
+
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  let withinWindow;
+  let minsToClose = 0;
+
+  if (openMins < closeMins) {
+    withinWindow = nowMins >= openMins && nowMins < closeMins;
+    minsToClose = withinWindow ? closeMins - nowMins : 0;
+  } else {
+    withinWindow = nowMins >= openMins || nowMins < closeMins;
+    if (withinWindow) {
+      minsToClose = nowMins >= openMins ? 1440 - nowMins + closeMins : closeMins - nowMins;
+    }
+  }
+
+  const alertWindow = Math.max(0, Number(hotel?.closingAlertMinutes ?? 30));
+  const cutoffWindow = Math.max(0, Number(hotel?.lastOrderCutoffMinutes ?? 0));
+  const openLabel = formatMinutes12h(openMins);
+  const closeLabel = formatMinutes12h(closeMins);
+
+  if (!withinWindow) {
+    return {
+      hasHours: true,
+      isOpen: false,
+      isClosingSoon: false,
+      status: 'CLOSED',
+      minsToClose: 0,
+      openTimeLabel: openLabel,
+      closeTimeLabel: closeLabel,
+      message: `Hotel is currently closed. Hours: ${openLabel} – ${closeLabel}.`,
+    };
+  }
+
+  if (cutoffWindow > 0 && minsToClose <= cutoffWindow) {
+    const cutoffLabel = formatMinutes12h(closeMins - cutoffWindow);
+    return {
+      hasHours: true,
+      isOpen: false,
+      isClosingSoon: false,
+      status: 'CLOSED_CUTOFF',
+      minsToClose,
+      openTimeLabel: openLabel,
+      closeTimeLabel: closeLabel,
+      message: `Hotel is closed for new orders (last orders closed at ${cutoffLabel}, ${cutoffWindow} min before ${closeLabel} closing).`,
+    };
+  }
+
+  if (alertWindow > 0 && minsToClose <= alertWindow) {
+    return {
+      hasHours: true,
+      isOpen: true,
+      isClosingSoon: true,
+      status: 'CLOSING_SOON',
+      minsToClose,
+      openTimeLabel: openLabel,
+      closeTimeLabel: closeLabel,
+      message: `Hurry! Hotel closes soon at ${closeLabel} (${minsToClose} min remaining).`,
+    };
+  }
+
+  return {
+    hasHours: true,
+    isOpen: true,
+    isClosingSoon: false,
+    status: 'OPEN',
+    minsToClose,
+    openTimeLabel: openLabel,
+    closeTimeLabel: closeLabel,
+    message: null,
+  };
+}
+
 function toPublicHotelSummary(hotel) {
+  const timingState = evaluateHotelTimingStatus(hotel);
   return {
     id: hotel.id,
     name: hotel.name,
@@ -70,14 +176,16 @@ function toPublicHotelSummary(hotel) {
     contactEmail: hotel.email ?? null,
     contactPhone: hotel.phone ?? hotel.ownerMobile ?? null,
     address: hotel.address ?? null,
+    city: hotel.city ?? null,
+    state: hotel.state ?? null,
+    country: hotel.country ?? null,
+    postalCode: hotel.postalCode ?? null,
     logoUrl: hotel.logoUrl ?? null,
     coverImageUrl: hotel.coverImageUrl ?? null,
     images:
       Array.isArray(hotel.images) && hotel.images.length > 0
         ? hotel.images
-        : hotel.coverImageUrl
-          ? [hotel.coverImageUrl]
-          : [],
+        : [],
     category: hotel.category ?? null,
     paymentMode: hotel.paymentMode ?? 'DIRECT_UPI',
     upiId: hotel.upiId ?? null,
@@ -86,6 +194,11 @@ function toPublicHotelSummary(hotel) {
     gstPercentage: String(hotel.gstPercentage ?? '5.00'),
     platformFeeEnabled: Boolean(hotel.platformFeeEnabled),
     platformFeeAmount: String(hotel.platformFeeAmount ?? '0.00'),
+    openTime: hotel.openTime ?? null,
+    closeTime: hotel.closeTime ?? null,
+    closingAlertMinutes: Number(hotel.closingAlertMinutes ?? 30),
+    lastOrderCutoffMinutes: Number(hotel.lastOrderCutoffMinutes ?? 0),
+    timingState,
     termsAndConditions: hotel.termsAndConditions ?? null,
     privacyPolicy: hotel.privacyPolicy ?? null,
   };
@@ -202,6 +315,7 @@ class CustomerService {
     let hotel = null;
     let tableId = null;
     let tableNumber = null;
+    let defaultWaiterId = null;
 
     if (input.qrToken) {
       const qr = await this.repo.findActiveQrByToken(input.qrToken);
@@ -211,11 +325,19 @@ class CustomerService {
       hotel = qr.hotel;
       tableId = qr.table.id;
       tableNumber = qr.table.tableNumber ?? null;
+      defaultWaiterId = qr.table.defaultWaiterId ?? null;
     } else if (input.hotelSlug) {
       hotel = await this.repo.findActiveHotelBySlug(input.hotelSlug);
       if (!hotel) {
         throw new NotFoundError('Hotel not found or unavailable');
       }
+    }
+
+    const timing = evaluateHotelTimingStatus(hotel);
+    if (timing.hasHours && !timing.isOpen) {
+      throw new BadRequestError(
+        timing.message || 'Hotel is currently closed and not accepting new orders',
+      );
     }
 
     const created = await sequelize.transaction(async (transaction) => {
@@ -349,6 +471,8 @@ class CustomerService {
         {
           hotelId: hotel.id,
           tableId,
+          waiterId: input.isTakeaway ? null : defaultWaiterId,
+          isTakeaway: Boolean(input.isTakeaway),
           customerId:
             authenticatedUser?.role === UserRole.CUSTOMER
               ? authenticatedUser.id

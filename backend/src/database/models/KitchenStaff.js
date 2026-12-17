@@ -15,6 +15,13 @@ KitchenStaff.init(
       allowNull: false,
       field: 'hotel_id',
     },
+    userId: {
+      type: DataTypes.UUID,
+      allowNull: true,
+      field: 'user_id',
+      references: { model: 'users', key: 'id' },
+      onDelete: 'SET NULL',
+    },
     name: {
       type: DataTypes.STRING(120),
       allowNull: false,

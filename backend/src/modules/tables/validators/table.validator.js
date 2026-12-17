@@ -4,6 +4,7 @@ const createTableSchema = z.object({
   tableNumber: z.string().trim().min(1).max(30),
   capacity: z.coerce.number().int().min(1).max(50).default(4),
   isActive: z.boolean().default(true),
+  defaultWaiterId: z.string().uuid().optional().nullable(),
 });
 
 const updateTableSchema = createTableSchema.partial();

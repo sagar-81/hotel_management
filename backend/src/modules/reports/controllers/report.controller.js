@@ -39,14 +39,14 @@ class ReportController {
 
   async exportVendorSalesCsv(req, res, next) {
     try {
-      const csv = await reportService.exportTransactionsCsv(
+      const csv = await reportService.exportVendorOrdersCsv(
         req.query,
         req.tenantId,
       );
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader(
         'Content-Disposition',
-        'attachment; filename="vendor-sales-transactions.csv"',
+        'attachment; filename="vendor-sales-orders.csv"',
       );
       res.status(200).send(csv);
     } catch (error) {

@@ -167,6 +167,28 @@ Hotel.init(
       defaultValue: 'DIRECT_UPI',
       field: 'payment_mode',
     },
+    openTime: {
+      type: DataTypes.STRING(5),
+      allowNull: true,
+      field: 'open_time',
+    },
+    closeTime: {
+      type: DataTypes.STRING(5),
+      allowNull: true,
+      field: 'close_time',
+    },
+    closingAlertMinutes: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 30,
+      field: 'closing_alert_minutes',
+    },
+    lastOrderCutoffMinutes: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
+      field: 'last_order_cutoff_minutes',
+    },
     status: {
       type: DataTypes.ENUM(...Object.values(HotelStatus)),
       allowNull: false,

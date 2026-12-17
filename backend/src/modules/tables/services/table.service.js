@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const QRCode = require('qrcode');
+const { env } = require('../../../config/environment');
 const { OrderStatus } = require('../../../core/constants/roles');
 const {
   ConflictError,
@@ -17,6 +18,7 @@ const {
   QrCode,
   sequelize,
   User,
+  Waiter,
 } = require('../../../database/models');
 const { tableRepository } = require('../repositories/table.repository');
 
@@ -63,11 +65,21 @@ class TableService {
       throw new ConflictError('A table with this table number already exists');
     }
 
+    if (input.defaultWaiterId) {
+      const waiter = await Waiter.findOne({
+        where: { id: input.defaultWaiterId, hotelId },
+      });
+      if (!waiter) {
+        throw new NotFoundError('Selected default waiter not found for this hotel');
+      }
+    }
+
     return this.repo.create({
       hotelId,
       tableNumber: input.tableNumber,
       capacity: input.capacity,
       isActive: input.isActive,
+      defaultWaiterId: input.defaultWaiterId ?? null,
     });
   }
 
@@ -113,6 +125,15 @@ class TableService {
       );
       if (duplicate) {
         throw new ConflictError('A table with this table number already exists');
+      }
+    }
+
+    if (input.defaultWaiterId) {
+      const waiter = await Waiter.findOne({
+        where: { id: input.defaultWaiterId, hotelId },
+      });
+      if (!waiter) {
+        throw new NotFoundError('Selected default waiter not found for this hotel');
       }
     }
 
@@ -203,7 +224,7 @@ class TableService {
     }
 
     const payload = buildQrPayload(latest);
-    payload.hotelName = hotel?.name || 'HotelFlow Partner';
+    payload.hotelName = hotel?.name || `${env.APP_NAME} Partner`;
     payload.qrSvg = await generateMatrixSvg(payload.scanUrl);
     return payload;
   }
@@ -234,11 +255,11 @@ class TableService {
         .replace(/"/g, '&quot;');
 
     const safeTable = escapeXml(table.tableNumber);
-    const safeHotel = escapeXml(hotel?.name || 'HotelFlow Partner');
+    const safeHotel = escapeXml(hotel?.name || `${env.APP_NAME} Partner`);
 
     const svg = [
-      '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="480" viewBox="0 0 360 480">',
-      '<rect width="360" height="480" rx="22" fill="#FFFFFF" stroke="#2563EB" stroke-width="4"/>',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="504" viewBox="0 0 360 504">',
+      '<rect width="360" height="504" rx="22" fill="#FFFFFF" stroke="#2563EB" stroke-width="4"/>',
       '<path d="M 0 22 Q 0 0 22 0 L 338 0 Q 360 0 360 22 L 360 76 L 0 76 Z" fill="#2563EB"/>',
       `<text x="180" y="34" font-family="Arial, sans-serif" font-size="18" font-weight="bold" text-anchor="middle" fill="#FFFFFF">${safeHotel}</text>`,
       `<text x="180" y="58" font-family="Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#DBEAFE">TABLE ${safeTable}</text>`,
@@ -246,10 +267,13 @@ class TableService {
       '<text x="180" y="124" font-family="Noto Sans Devanagari, Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="#1D4ED8">स्कॅन करा आणि तुमचे जेवण ऑर्डर करा</text>',
       '<rect x="70" y="138" width="220" height="220" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>',
       `<g transform="translate(80, 148) scale(${scale})">${innerPaths}</g>`,
-      '<text x="180" y="382" font-family="Arial, sans-serif" font-size="11.5" font-weight="bold" text-anchor="middle" fill="#0F172A">No App Needed • Live Order • UPI Pay</text>',
-      '<text x="180" y="402" font-family="Noto Sans Devanagari, Arial, sans-serif" font-size="11" text-anchor="middle" fill="#334155">ॲपची गरज नाही • मोबाईलवरून ऑर्डर व पेमेंट करा</text>',
-      `<text x="180" y="432" font-family="monospace" font-size="9.5" text-anchor="middle" fill="#64748B">${escapeXml(qr.qrUrl)}</text>`,
-      '<text x="180" y="458" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#64748B">Powered by HotelFlow</text>',
+      '<rect x="44" y="368" width="272" height="40" rx="10" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>',
+      '<text x="180" y="384" font-family="Arial, sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#1E3A8A">Scan using Camera or Google Lens</text>',
+      '<text x="180" y="400" font-family="Noto Sans Devanagari, Arial, sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#1D4ED8">Camera / Google Lens ने स्कॅन करा</text>',
+      '<text x="180" y="428" font-family="Arial, sans-serif" font-size="11" font-weight="bold" text-anchor="middle" fill="#0F172A">No App Needed • Live Order • UPI Pay</text>',
+      '<text x="180" y="446" font-family="Noto Sans Devanagari, Arial, sans-serif" font-size="10.5" text-anchor="middle" fill="#334155">ॲपची गरज नाही • मोबाईलवरून ऑर्डर व पेमेंट करा</text>',
+      `<text x="180" y="468" font-family="monospace" font-size="9" text-anchor="middle" fill="#64748B">${escapeXml(qr.qrUrl)}</text>`,
+      `<text x="180" y="488" font-family="Arial, sans-serif" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#64748B">Powered by ${escapeXml(env.APP_NAME)}</text>`,
       '</svg>',
     ].join('');
 
@@ -280,6 +304,15 @@ class TableService {
         tableNumber: table.tableNumber,
         capacity: table.capacity,
         isActive: table.isActive,
+        defaultWaiterId: table.defaultWaiterId || null,
+        defaultWaiter: table.defaultWaiter
+          ? {
+              id: table.defaultWaiter.id,
+              name: table.defaultWaiter.name,
+              phone: table.defaultWaiter.phone,
+              photoUrl: table.defaultWaiter.photoUrl || null,
+            }
+          : null,
         totalOrders: 0,
         paidOrders: 0,
         cancelledOrders: 0,
@@ -323,6 +356,8 @@ class TableService {
         tableNumber: item.tableNumber,
         capacity: item.capacity,
         isActive: item.isActive,
+        defaultWaiterId: item.defaultWaiterId,
+        defaultWaiter: item.defaultWaiter,
         totalOrders: item.totalOrders,
         paidOrders: item.paidOrders,
         cancelledOrders: item.cancelledOrders,

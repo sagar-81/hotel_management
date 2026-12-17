@@ -75,10 +75,15 @@ function requireTenantAccess(options = {}) {
       return;
     }
 
-    if (req.user.role === UserRole.HOTEL_VENDOR) {
+    const staffOrVendorRoles = [
+      UserRole.HOTEL_VENDOR,
+      UserRole.WAITER,
+      UserRole.KITCHEN_STAFF,
+    ];
+    if (staffOrVendorRoles.includes(req.user.role)) {
       if (!req.user.hotelId) {
         next(
-          new ForbiddenError('Vendor account is not associated with any hotel'),
+          new ForbiddenError('Hotel account is not associated with any hotel'),
         );
         return;
       }
@@ -124,8 +129,11 @@ function optionalAuthenticate(req, _res, next) {
     };
     req.tenantId = payload.hotelId ?? null;
     next();
-  } catch (error) {
-    next(error);
+  } catch {
+    // Allow guest-capable routes to proceed even if the client sent a stale/expired token
+    req.user = undefined;
+    req.tenantId = null;
+    next();
   }
 }
 

@@ -109,6 +109,53 @@ class ReportService {
 
     return toCsvString(headers, rows);
   }
+
+  async exportVendorOrdersCsv(filters = {}, hotelId) {
+    const period = resolveDateRange(
+      filters.range,
+      filters.startDate,
+      filters.endDate,
+    );
+    const orders = await this.repo.findOrdersForExport(
+      period.from,
+      period.to,
+      hotelId,
+    );
+
+    const headers = [
+      'Order Number',
+      'Date & Time',
+      'Table',
+      'Customer',
+      'Phone',
+      'Waiter',
+      'Status',
+      'Subtotal (INR)',
+      'Discount (INR)',
+      'GST (INR)',
+      'Platform Fee (INR)',
+      'Tip (INR)',
+      'Grand Total (INR)',
+    ];
+
+    const rows = orders.map((o) => [
+      o.orderNumber,
+      o.createdAt instanceof Date ? o.createdAt.toISOString() : String(o.createdAt),
+      o.table?.tableNumber ?? 'Counter',
+      o.customerName ?? 'Guest',
+      o.customerPhone ?? '',
+      o.waiter?.name ?? '',
+      o.status,
+      String(o.subtotalAmount ?? '0.00'),
+      String(o.discountAmount ?? '0.00'),
+      String(o.taxAmount ?? '0.00'),
+      String(o.platformFeeAmount ?? '0.00'),
+      String(o.tipAmount ?? '0.00'),
+      String(o.totalAmount ?? '0.00'),
+    ]);
+
+    return toCsvString(headers, rows);
+  }
 }
 
 const reportService = new ReportService();

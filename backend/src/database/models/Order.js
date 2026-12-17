@@ -104,6 +104,17 @@ Order.init(
       type: DataTypes.TEXT,
       allowNull: true,
     },
+    isTakeaway: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: 'is_takeaway',
+    },
+    paymentSplit: {
+      type: DataTypes.JSON,
+      allowNull: true,
+      field: 'payment_split',
+    },
     rejectionReason: {
       type: DataTypes.STRING(500),
       allowNull: true,

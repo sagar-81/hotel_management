@@ -1,6 +1,7 @@
 const { Router } = require('express');
 const { z } = require('zod');
-const { OrderStatus } = require('../../../core/constants/roles');
+const { OrderStatus, UserRole } = require('../../../core/constants/roles');
+const { authorizeRoles } = require('../../../core/middleware/auth.middleware');
 const { validateRequest } = require('../../../core/middleware/validate.middleware');
 const {
   paginationQuerySchema,
@@ -9,6 +10,7 @@ const {
 const { orderController } = require('../controllers/order.controller');
 const {
   assignWaiterSchema,
+  transferTableSchema,
   updateOrderStatusSchema,
 } = require('../validators/order.validator');
 const {
@@ -64,12 +66,21 @@ router.patch(
 
 router.patch(
   '/:id/waiter',
+  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.WAITER, UserRole.ADMIN),
   validateRequest({ params: uuidParamSchema, body: assignWaiterSchema }),
   (req, res, next) => orderController.assignWaiter(req, res, next),
 );
 
+router.patch(
+  '/:id/transfer-table',
+  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.WAITER, UserRole.ADMIN),
+  validateRequest({ params: uuidParamSchema, body: transferTableSchema }),
+  (req, res, next) => orderController.transferTable(req, res, next),
+);
+
 router.post(
   '/:id/items',
+  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.WAITER, UserRole.ADMIN),
   validateRequest({ params: uuidParamSchema, body: appendOrderItemsSchema }),
   (req, res, next) => orderController.appendItems(req, res, next),
 );

@@ -16,15 +16,15 @@ function toHotelDto(hotel) {
     postalCode: hotel.postalCode ?? null,
     logoUrl: hotel.logoUrl ?? null,
     coverImageUrl: hotel.coverImageUrl ?? null,
-    images:
-      Array.isArray(hotel.images) && hotel.images.length > 0
-        ? hotel.images
-        : hotel.coverImageUrl
-          ? [hotel.coverImageUrl]
-          : [],
+    images: Array.isArray(hotel.images) ? hotel.images : [],
     category: hotel.category ?? null,
     currency: hotel.currency,
     taxRate: String(hotel.taxRate),
+    paymentMode: hotel.paymentMode ?? 'DIRECT_UPI',
+    openTime: hotel.openTime ?? null,
+    closeTime: hotel.closeTime ?? null,
+    closingAlertMinutes: Number(hotel.closingAlertMinutes ?? 30),
+    lastOrderCutoffMinutes: Number(hotel.lastOrderCutoffMinutes ?? 0),
     status: hotel.status,
     lastActivityAt: hotel.lastActivityAt ?? null,
     archivedAt: hotel.archivedAt ?? null,

@@ -1,10 +1,23 @@
+const { Op } = require('sequelize');
+const { env } = require('../../../config/environment');
 const {
   isValidOrderTransition,
   OrderStatus,
+  UserRole,
 } = require('../../../core/constants/roles');
-const { BadRequestError, NotFoundError } = require('../../../core/errors/AppError');
+const {
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+} = require('../../../core/errors/AppError');
 const { buildPaginationMeta } = require('../../../core/utils/response');
-const { Hotel, Waiter, sequelize } = require('../../../database/models');
+const {
+  DiningTable,
+  Hotel,
+  KitchenStaff,
+  Waiter,
+  sequelize,
+} = require('../../../database/models');
 const { getSocketIO, emitHotelPendingCount } = require('../../../realtime/socket');
 const { kotPrinterService } = require('./kot-printer.service');
 const { orderRepository } = require('../repositories/order.repository');
@@ -65,7 +78,42 @@ class OrderService {
     return order;
   }
 
-  async updateVendorOrderStatus(hotelId, orderId, input) {
+  async updateVendorOrderStatus(
+    hotelId,
+    orderId,
+    input,
+    actorRole = UserRole.HOTEL_VENDOR,
+    actorUserId = null,
+  ) {
+    const kitchenStatuses = [
+      OrderStatus.ACCEPTED,
+      OrderStatus.PREPARING,
+      OrderStatus.READY,
+      OrderStatus.REJECTED,
+    ];
+    const kitchenPrepStatuses = [OrderStatus.PREPARING, OrderStatus.READY];
+
+    if (actorRole === UserRole.KITCHEN_STAFF && !kitchenStatuses.includes(input.status)) {
+      throw new ForbiddenError(
+        'Kitchen staff can only update orders to Accepted, Preparing, Ready, or Rejected',
+      );
+    }
+
+    if (
+      actorRole === UserRole.WAITER &&
+      [
+        OrderStatus.ACCEPTED,
+        OrderStatus.PREPARING,
+        OrderStatus.READY,
+        OrderStatus.REJECTED,
+        OrderStatus.CANCELLED,
+      ].includes(input.status)
+    ) {
+      throw new ForbiddenError(
+        'Only Kitchen Staff can update cooking steps (Accepted, Preparing, Ready)',
+      );
+    }
+
     const updatedOrder = await sequelize.transaction(async (transaction) => {
       const order = await this.repo.findByIdAndHotel(orderId, hotelId);
       if (!order) {
@@ -78,9 +126,64 @@ class OrderService {
         );
       }
 
+      // Enforce Kitchen-only updates for Preparing & Ready whenever Kitchen Staff login accounts exist
+      if (
+        (actorRole === UserRole.HOTEL_VENDOR || actorRole === UserRole.ADMIN) &&
+        kitchenPrepStatuses.includes(input.status)
+      ) {
+        const activeKitchenWithLogin = await KitchenStaff.findOne({
+          where: { hotelId, isActive: true, userId: { [Op.ne]: null } },
+          transaction,
+        });
+        if (activeKitchenWithLogin) {
+          throw new ForbiddenError(
+            'Only Kitchen Staff can update orders to Preparing or Ready',
+          );
+        }
+      }
+
+      // Enforce Assigned-Waiter-only updates for SERVED (other waiters, kitchen, and owner cannot override an assigned waiter with login)
+      if (input.status === OrderStatus.SERVED) {
+        if (actorRole === UserRole.WAITER) {
+          if (!order.waiterId) {
+            throw new ForbiddenError(
+              'No waiter is assigned to this order. Assign a waiter before marking Served.',
+            );
+          }
+          if (!actorUserId || order.waiter?.userId !== actorUserId) {
+            throw new ForbiddenError(
+              `Only the assigned waiter (${order.waiter?.name || 'assigned staff'}) can mark this order as Served`,
+            );
+          }
+        } else if (
+          (actorRole === UserRole.HOTEL_VENDOR || actorRole === UserRole.ADMIN) &&
+          order.waiter?.userId
+        ) {
+          throw new ForbiddenError(
+            `Only the assigned waiter (${order.waiter.name}) can mark this order as Served`,
+          );
+        }
+      }
+
+      // When a Waiter marks PAID / PAYMENT_PENDING, restrict to assigned waiter if order has a waiter login linked
+      if (
+        actorRole === UserRole.WAITER &&
+        (input.status === OrderStatus.PAID || input.status === OrderStatus.PAYMENT_PENDING) &&
+        order.waiter?.userId &&
+        actorUserId &&
+        order.waiter.userId !== actorUserId
+      ) {
+        throw new ForbiddenError(
+          `Only the assigned waiter (${order.waiter.name}) or Hotel Manager can settle this bill`,
+        );
+      }
+
       const updatePayload = { status: input.status };
       if (input.status === OrderStatus.REJECTED && input.rejectionReason) {
         updatePayload.rejectionReason = input.rejectionReason;
+      }
+      if (input.paymentSplit !== undefined) {
+        updatePayload.paymentSplit = input.paymentSplit;
       }
       if (input.waiterId !== undefined) {
         if (input.waiterId) {
@@ -120,11 +223,60 @@ class OrderService {
       };
       io.to(`hotel:${hotelId}`).emit('order:status_updated', payload);
       io.to(`order:${fullOrder.id}`).emit('order:status_updated', payload);
+      io.to(`hotel:${hotelId}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
       io.to(`order:${fullOrder.id}`).emit('order:updated', {
         orderId: fullOrder.id,
         order: fullOrder,
       });
       void emitHotelPendingCount(hotelId);
+    }
+
+    return fullOrder;
+  }
+
+  async transferOrderTable(hotelId, orderId, newTableId) {
+    const order = await this.repo.findByIdAndHotel(orderId, hotelId);
+    if (!order) {
+      throw new NotFoundError('Order not found');
+    }
+
+    const targetTable = await DiningTable.findOne({
+      where: { id: newTableId, hotelId },
+    });
+    if (!targetTable) {
+      throw new NotFoundError('Destination table not found for this hotel');
+    }
+
+    await order.update({
+      tableId: targetTable.id,
+      ...(order.waiterId ? {} : { waiterId: targetTable.defaultWaiterId ?? null }),
+    });
+    const fullOrder =
+      (await this.repo.findByIdAndHotel(orderId, hotelId)) || order;
+
+    const io = getSocketIO();
+    if (io) {
+      const statusPayload = {
+        orderId: fullOrder.id,
+        hotelId,
+        orderNumber: fullOrder.orderNumber,
+        status: fullOrder.status,
+        waiter: fullOrder.waiter ?? null,
+        updatedAt: fullOrder.updatedAt,
+      };
+      io.to(`hotel:${hotelId}`).emit('order:status_updated', statusPayload);
+      io.to(`order:${fullOrder.id}`).emit('order:status_updated', statusPayload);
+      io.to(`hotel:${hotelId}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
+      io.to(`order:${fullOrder.id}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
     }
 
     return fullOrder;
@@ -193,7 +345,7 @@ class OrderService {
 
     const lines = [
       `==============================`,
-      `${hotel?.name || 'HotelFlow'} - KITCHEN ORDER TICKET`,
+      `${hotel?.name || env.APP_NAME} - KITCHEN ORDER TICKET`,
       `Order: #${order.orderNumber}   ${tableLabel}`,
       `Time : ${new Date(order.createdAt).toLocaleString()}`,
       `Status: ${order.status} | Paid: ${order.status === OrderStatus.PAID ? 'YES' : 'NO'}`,
@@ -226,7 +378,7 @@ class OrderService {
     return {
       orderId: order.id,
       orderNumber: order.orderNumber,
-      hotelName: hotel?.name || 'HotelFlow',
+      hotelName: hotel?.name || env.APP_NAME,
       tableNumber: order.table?.tableNumber || null,
       status: order.status,
       isPaid: order.status === OrderStatus.PAID,

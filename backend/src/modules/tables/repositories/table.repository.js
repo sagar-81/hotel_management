@@ -1,6 +1,6 @@
 const { col, fn, Op } = require('sequelize');
 const { OrderStatus } = require('../../../core/constants/roles');
-const { DiningTable, Order, QrCode } = require('../../../database/models');
+const { DiningTable, Order, QrCode, Waiter } = require('../../../database/models');
 
 class TableRepository {
   async findAllByHotel(hotelId) {
@@ -11,6 +11,12 @@ class TableRepository {
           model: QrCode,
           as: 'qrCodes',
           where: { isActive: true },
+          required: false,
+        },
+        {
+          model: Waiter,
+          as: 'defaultWaiter',
+          attributes: ['id', 'name', 'phone', 'photoUrl'],
           required: false,
         },
       ],

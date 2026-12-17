@@ -1,4 +1,5 @@
 const net = require('net');
+const { env } = require('../../../config/environment');
 const { logger } = require('../../../config/logger');
 
 class KotPrinterService {
@@ -29,7 +30,7 @@ class KotPrinterService {
       INIT,
       ALIGN_CENTER,
       BOLD_ON,
-      `${kotData.hotelName || 'HotelFlow'}\n`,
+      `${kotData.hotelName || env.APP_NAME}\n`,
       DOUBLE_SIZE,
       `${tableLabel}\n`,
       NORMAL_SIZE,
