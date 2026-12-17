@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
@@ -91,7 +92,11 @@ class _ProductRatingDialogState extends State<ProductRatingDialog> {
                   } catch (e) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Failed to submit rating: $e')),
+                        SnackBar(
+                          content: Text(
+                            'Failed to submit rating: ${formatErrorMessage(e)}',
+                          ),
+                        ),
                       );
                     }
                   } finally {

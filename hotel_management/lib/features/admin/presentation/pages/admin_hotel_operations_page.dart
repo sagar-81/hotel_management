@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
@@ -104,7 +105,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = formatErrorMessage(e);
         _isLoading = false;
       });
     }
@@ -121,7 +122,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
       if (!mounted) return;
       setState(() => _orders = orders);
     } catch (e) {
-      _showSnack(e.toString(), isError: true);
+      _showSnack(formatErrorMessage(e), isError: true);
     }
   }
 
@@ -135,7 +136,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
       if (!mounted) return;
       setState(() => _tableAnalytics = analytics);
     } catch (e) {
-      _showSnack(e.toString(), isError: true);
+      _showSnack(formatErrorMessage(e), isError: true);
     }
   }
 
@@ -201,7 +202,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
                 _showSnack('$count tables added successfully');
                 await _reloadAnalytics();
               } catch (e) {
-                _showSnack(e.toString(), isError: true);
+                _showSnack(formatErrorMessage(e), isError: true);
               }
             },
           ),
@@ -293,7 +294,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
         ),
       );
     } catch (e) {
-      _showSnack(e.toString(), isError: true);
+      _showSnack(formatErrorMessage(e), isError: true);
     }
   }
 
@@ -365,7 +366,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
                   );
                   _showSnack('Subscription assigned');
                 } catch (e) {
-                  _showSnack(e.toString(), isError: true);
+                  _showSnack(formatErrorMessage(e), isError: true);
                 }
               },
             ),
@@ -405,7 +406,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
                 );
                 _showSnack('Extended by $days days');
               } catch (e) {
-                _showSnack(e.toString(), isError: true);
+                _showSnack(formatErrorMessage(e), isError: true);
               }
             },
           ),
@@ -890,7 +891,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
                     });
                     _showSnack('Switched payment mode to $nextMode');
                   } catch (e) {
-                    _showSnack(e.toString(), isError: true);
+                    _showSnack(formatErrorMessage(e), isError: true);
                   }
                 },
               ),
@@ -920,7 +921,7 @@ class _AdminHotelOperationsPageState extends State<AdminHotelOperationsPage>
                           });
                           _showSnack('Hotel UPI ID saved');
                         } catch (e) {
-                          _showSnack(e.toString(), isError: true);
+                          _showSnack(formatErrorMessage(e), isError: true);
                         }
                       },
                     ),

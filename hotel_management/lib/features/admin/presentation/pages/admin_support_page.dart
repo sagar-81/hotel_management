@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/input_validators.dart';
@@ -89,7 +90,7 @@ class _AdminSupportPageState extends State<AdminSupportPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save contact: $e')),
+          SnackBar(content: Text('Failed to save contact: ${formatErrorMessage(e)}')),
         );
       }
     } finally {

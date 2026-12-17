@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/localization/app_localizations.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
@@ -185,7 +186,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load products: $e')),
+          SnackBar(content: Text('Failed to load products: ${formatErrorMessage(e)}')),
         );
       }
       return;
@@ -472,7 +473,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                           setDialogState(() => submitting = false);
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Failed: $e')),
+                              SnackBar(content: Text(formatErrorMessage(e))),
                             );
                           }
                         }
@@ -566,7 +567,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       if (!mounted) return;
       if (initial) {
         setState(() {
-          _error = e.toString();
+          _error = formatErrorMessage(e);
           _isLoading = false;
         });
       }
@@ -605,7 +606,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Status update failed: $e')),
+        SnackBar(content: Text('Status update failed: ${formatErrorMessage(e)}')),
       );
     }
   }
@@ -743,7 +744,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to assign waiter: $e')),
+        SnackBar(content: Text('Failed to assign waiter: ${formatErrorMessage(e)}')),
       );
     }
   }
@@ -763,7 +764,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to load tables: $e')),
+        SnackBar(content: Text('Failed to load tables: ${formatErrorMessage(e)}')),
       );
       return;
     }
@@ -852,7 +853,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                         if (ctx.mounted) {
                           setDialogState(() => saving = false);
                           ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(content: Text('Transfer failed: $e')),
+                            SnackBar(content: Text('Transfer failed: ${formatErrorMessage(e)}')),
                           );
                         }
                       }
@@ -1036,7 +1037,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                           if (ctx.mounted) {
                             setDialogState(() {
                               saving = false;
-                              err = e.toString();
+                              err = formatErrorMessage(e);
                             });
                           }
                         }
@@ -1066,7 +1067,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('KOT error: $e')),
+        SnackBar(content: Text('KOT error: ${formatErrorMessage(e)}')),
       );
     }
   }
@@ -1089,7 +1090,9 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
         ),
       );
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Print failed: $e')));
+      messenger.showSnackBar(
+        SnackBar(content: Text('Print failed: ${formatErrorMessage(e)}')),
+      );
     }
   }
 
@@ -1249,7 +1252,9 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load kitchen staff: $e')),
+          SnackBar(
+            content: Text('Failed to load kitchen staff: ${formatErrorMessage(e)}'),
+          ),
         );
       }
       return;

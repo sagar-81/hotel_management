@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/services/kot_print_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
@@ -59,7 +60,7 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = formatErrorMessage(e);
         _isLoading = false;
       });
     }
@@ -81,7 +82,7 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = formatErrorMessage(e);
         _isLoading = false;
       });
     }

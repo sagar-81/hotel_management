@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/features/support/data/datasources/support_remote_datasource.dart';
 import 'package:hotel_management/features/support/data/models/support_models.dart';
 
@@ -52,7 +53,12 @@ class LiveChatCubit extends Cubit<LiveChatState> {
       }
       emit(state.copyWith(isLoading: false, messages: list));
     } catch (error) {
-      emit(state.copyWith(isLoading: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isLoading: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
     }
   }
 
@@ -96,7 +102,12 @@ class LiveChatCubit extends Cubit<LiveChatState> {
         ),
       );
     } catch (error) {
-      emit(state.copyWith(isSending: false, errorMessage: error.toString()));
+      emit(
+        state.copyWith(
+          isSending: false,
+          errorMessage: formatErrorMessage(error),
+        ),
+      );
     }
   }
 }

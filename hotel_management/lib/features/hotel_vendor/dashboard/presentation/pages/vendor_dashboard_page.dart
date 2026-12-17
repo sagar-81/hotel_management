@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
@@ -118,7 +119,7 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = formatErrorMessage(e);
         _isLoading = false;
       });
     }

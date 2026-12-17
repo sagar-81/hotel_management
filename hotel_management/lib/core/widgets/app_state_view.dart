@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
@@ -83,6 +84,21 @@ class AppErrorState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final cleanMessage = humanizeErrorMessage(message);
+    final isServerDown = isServerDownErrorMessage(cleanMessage);
+    final isNetwork = !isServerDown && isNetworkErrorMessage(cleanMessage);
+    final resolvedIcon = isServerDown
+        ? Icons.cloud_off_rounded
+        : isNetwork
+            ? Icons.wifi_off_rounded
+            : Icons.error_outline;
+    final resolvedTitle = title != 'Something went wrong'
+        ? title
+        : isServerDown
+            ? 'Server Unavailable'
+            : isNetwork
+                ? 'No Internet Connection'
+                : title;
 
     return Center(
       child: ConstrainedBox(
@@ -92,24 +108,24 @@ class AppErrorState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircleAvatar(
+              CircleAvatar(
                 radius: 28,
                 backgroundColor: AppColors.errorContainer,
                 child: Icon(
-                  Icons.error_outline,
+                  resolvedIcon,
                   size: 28,
                   color: AppColors.error,
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
-                title,
+                resolvedTitle,
                 style: textTheme.titleLarge,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                message,
+                cleanMessage,
                 style: textTheme.bodyMedium?.copyWith(
                   color: AppColors.textSecondary,
                 ),

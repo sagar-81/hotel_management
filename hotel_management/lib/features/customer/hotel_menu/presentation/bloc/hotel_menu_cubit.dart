@@ -169,7 +169,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
         }
       }
     } catch (e) {
-      emit(state.copyWith(isLoading: false, error: e.toString()));
+      emit(state.copyWith(isLoading: false, error: formatErrorMessage(e)));
     }
   }
 
@@ -655,10 +655,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
         state.copyWith(
           applyingCoupon: false,
           clearCoupon: true,
-          couponError: e
-              .toString()
-              .replaceFirst(RegExp(r'^.*message:\s*'), '')
-              .replaceAll(')', ''),
+          couponError: formatErrorMessage(e),
         ),
       );
     }
@@ -713,7 +710,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
         return true;
       } catch (e) {
         emit(state.copyWith(submittingOrder: false));
-        _notify('Could not add items: $e', isError: true);
+        _notify('Could not add items: ${formatErrorMessage(e)}', isError: true);
         return false;
       }
     }
@@ -778,7 +775,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       return true;
     } catch (e) {
       emit(state.copyWith(submittingOrder: false));
-      _notify('Order failed: $e', isError: true);
+      _notify('Order failed: ${formatErrorMessage(e)}', isError: true);
       return false;
     }
   }
@@ -797,7 +794,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       final history = await _saveOrderToHistory(updated);
       emit(state.copyWith(activeOrder: updated, hotelHistory: history));
     } catch (e) {
-      _notify('Could not update tip: $e', isError: true);
+      _notify('Could not update tip: ${formatErrorMessage(e)}', isError: true);
     }
   }
 
@@ -830,7 +827,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       _notify('Payment successful for Order #$orderNumber!');
       if (_currentQr != null) await loadMenu(_currentQr);
     } catch (e) {
-      _notify('Payment failed: $e', isError: true);
+      _notify('Payment failed: ${formatErrorMessage(e)}', isError: true);
     }
   }
 

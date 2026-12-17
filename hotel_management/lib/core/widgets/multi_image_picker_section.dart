@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
@@ -82,7 +83,7 @@ class _MultiImagePickerSectionState extends State<MultiImagePickerSection> {
       widget.onChanged(next);
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Upload failed: $e');
+        setState(() => _error = 'Upload failed: ${formatErrorMessage(e)}');
       }
     } finally {
       if (mounted) setState(() => _uploading = false);

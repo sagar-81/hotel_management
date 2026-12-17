@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/notifications/notification_alert_service.dart';
@@ -105,7 +106,9 @@ class VendorNotificationsCubit extends Cubit<VendorNotificationsState> {
         ),
       );
     } catch (e) {
-      emit(state.copyWith(isLoading: false, errorMessage: e.toString()));
+      emit(
+        state.copyWith(isLoading: false, errorMessage: formatErrorMessage(e)),
+      );
     }
   }
 

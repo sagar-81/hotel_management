@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
@@ -253,7 +254,9 @@ class _CustomerSupportPageState extends State<CustomerSupportPage> {
                   if (!mounted) return;
                   messenger.showSnackBar(
                     SnackBar(
-                      content: Text('Unable to submit feedback: $e'),
+                      content: Text(
+                        'Unable to submit feedback: ${formatErrorMessage(e)}',
+                      ),
                     ),
                   );
                 }

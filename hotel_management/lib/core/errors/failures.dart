@@ -17,7 +17,8 @@ class ServerFailure extends Failure {
 
 class NetworkFailure extends Failure {
   const NetworkFailure([
-    super.message = 'Unable to reach the server. Check your connection.',
+    super.message =
+        'No internet connection. Please check your Wi-Fi or mobile data and try again.',
   ]);
 }
 
@@ -28,7 +29,7 @@ class UnauthorizedFailure extends Failure {
 }
 
 class CacheFailure extends Failure {
-  const CacheFailure([super.message = 'Local storage operation failed.']);
+  const CacheFailure([super.message = 'Unable to access saved app data.']);
 }
 
 class ValidationFailure extends Failure {
@@ -36,5 +37,7 @@ class ValidationFailure extends Failure {
 }
 
 class UnknownFailure extends Failure {
-  const UnknownFailure([super.message = 'An unexpected error occurred.']);
+  const UnknownFailure([
+    super.message = 'Something went wrong. Please try again.',
+  ]);
 }
