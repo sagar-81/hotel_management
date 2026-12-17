@@ -37,6 +37,16 @@ OrderItem.init(
       allowNull: false,
       field: 'product_name',
     },
+    productNameLocal: {
+      type: DataTypes.STRING(150),
+      allowNull: true,
+      field: 'product_name_local',
+    },
+    specialInstructions: {
+      type: DataTypes.STRING(300),
+      allowNull: true,
+      field: 'special_instructions',
+    },
     mealCourse: {
       type: DataTypes.ENUM(...Object.values(MealCourse)),
       allowNull: false,

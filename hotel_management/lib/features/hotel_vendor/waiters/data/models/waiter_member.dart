@@ -7,6 +7,7 @@ class WaiterMember {
     required this.phone,
     this.photoUrl,
     this.isActive = true,
+    this.isOnline = true,
     this.loginEmail,
     this.hasLoginAccess = false,
   });
@@ -16,8 +17,11 @@ class WaiterMember {
   final String phone;
   final String? photoUrl;
   final bool isActive;
+  final bool isOnline;
   final String? loginEmail;
   final bool hasLoginAccess;
+
+  bool get canReceiveOrders => isActive && isOnline;
 
   String get resolvedPhotoUrl => resolveMediaUrl(photoUrl);
 
@@ -30,6 +34,7 @@ class WaiterMember {
       phone: json['phone']?.toString() ?? '',
       photoUrl: (rawPhoto != null && rawPhoto.isNotEmpty) ? rawPhoto : null,
       isActive: json['isActive'] != false,
+      isOnline: json['isOnline'] != false,
       loginEmail: (email != null && email.isNotEmpty) ? email : null,
       hasLoginAccess:
           json['hasLoginAccess'] == true || (email != null && email.isNotEmpty),

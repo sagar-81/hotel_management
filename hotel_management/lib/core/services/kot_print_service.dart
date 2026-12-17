@@ -76,10 +76,34 @@ class KotPrintService {
                   ),
                   const SizedBox(height: 4),
                   ...starters.map(
-                    (s) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text('${s['quantity']} x ${s['productName']}'),
-                    ),
+                    (s) {
+                      final local =
+                          s['productNameLocal']?.toString().trim() ?? '';
+                      final note =
+                          s['specialInstructions']?.toString().trim() ?? '';
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${s['quantity']} × ${s['productName']}'
+                              '${local.isNotEmpty ? ' ($local)' : ''}',
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            if (note.isNotEmpty)
+                              Text(
+                                '   Note: $note',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFB45309),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                   const Divider(height: AppSpacing.md),
                 ],
@@ -92,10 +116,34 @@ class KotPrintService {
                   ),
                   const SizedBox(height: 4),
                   ...mains.map(
-                    (m) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text('${m['quantity']} x ${m['productName']}'),
-                    ),
+                    (m) {
+                      final local =
+                          m['productNameLocal']?.toString().trim() ?? '';
+                      final note =
+                          m['specialInstructions']?.toString().trim() ?? '';
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${m['quantity']} × ${m['productName']}'
+                              '${local.isNotEmpty ? ' ($local)' : ''}',
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            if (note.isNotEmpty)
+                              Text(
+                                '   Note: $note',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFB45309),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                   const Divider(height: AppSpacing.md),
                 ],

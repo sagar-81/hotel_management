@@ -1,10 +1,56 @@
-const { sendSuccess } = require('../../../core/utils/response');
+const { sendCreated, sendSuccess } = require('../../../core/utils/response');
 const { orderService } = require('../services/order.service');
 
 class OrderController {
+  async createQuickOrder(req, res, next) {
+    try {
+      const created = await orderService.createQuickOrder(
+        req.tenantId,
+        req.body,
+        req.user?.role,
+        req.user?.id ?? null,
+      );
+      sendCreated(res, created, 'Quick order sent to kitchen successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async markAsKhata(req, res, next) {
+    try {
+      const result = await orderService.markOrderAsKhata(
+        req.tenantId,
+        req.user?.id ?? null,
+        String(req.params.id),
+        req.body,
+      );
+      sendSuccess(res, result, 'Order added to Customer Khata (Udhar)');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async mergeOrders(req, res, next) {
+    try {
+      const updated = await orderService.mergeOrders(
+        req.tenantId,
+        String(req.params.id),
+        req.body.sourceOrderId,
+      );
+      sendSuccess(res, updated, 'Orders merged into one bill successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async list(req, res, next) {
     try {
-      const result = await orderService.listVendorOrders(req.tenantId, req.query);
+      const result = await orderService.listVendorOrders(
+        req.tenantId,
+        req.query,
+        req.user?.role,
+        req.user?.id ?? null,
+      );
       sendSuccess(
         res,
         result.items,
@@ -22,6 +68,8 @@ class OrderController {
       const order = await orderService.getVendorOrder(
         req.tenantId,
         String(req.params.id),
+        req.user?.role,
+        req.user?.id ?? null,
       );
       sendSuccess(res, order, 'Order retrieved successfully');
     } catch (error) {

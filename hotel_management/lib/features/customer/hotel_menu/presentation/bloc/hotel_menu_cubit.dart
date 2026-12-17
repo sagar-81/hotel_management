@@ -522,13 +522,16 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
     String productId, [
     String? variantName,
     List<String> addonNames = const [],
+    String? cookingNote,
   ]) {
     final sortedAddons = List<String>.from(addonNames)..sort();
     final variantPart =
         variantName != null && variantName.isNotEmpty ? '::$variantName' : '';
     final addonPart =
         sortedAddons.isNotEmpty ? '::addons:${sortedAddons.join('+')}' : '';
-    return '$productId$variantPart$addonPart';
+    final noteClean = cookingNote?.trim() ?? '';
+    final notePart = noteClean.isNotEmpty ? '::note:$noteClean' : '';
+    return '$productId$variantPart$addonPart$notePart';
   }
 
   void addToCart(
@@ -536,15 +539,19 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
     int qty = 1,
     ProductVariant? variant,
     List<ProductAddon> addons = const [],
+    String? cookingNote,
   }) {
+    final cleanNote = cookingNote?.trim();
+    final noteVal = (cleanNote != null && cleanNote.isNotEmpty) ? cleanNote : null;
     final key = _cartKey(
       product.id,
       variant?.name,
       addons.map((a) => a.name).toList(),
+      noteVal,
     );
     final next = Map<String, CartLineItem>.from(state.cart);
     final existing = next[key];
-    if (existing != null && variant == null && addons.isEmpty) {
+    if (existing != null) {
       next[key] = existing.copyWith(qty: existing.qty + qty);
     } else {
       next[key] = CartLineItem(
@@ -552,6 +559,32 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
         qty: qty,
         variant: variant,
         addons: addons,
+        cookingNote: noteVal,
+      );
+    }
+    emit(state.copyWith(cart: next));
+  }
+
+  void updateCartItemNote(String oldKey, String? cookingNote) {
+    final existing = state.cart[oldKey];
+    if (existing == null) return;
+    final clean = cookingNote?.trim();
+    final noteVal = (clean != null && clean.isNotEmpty) ? clean : null;
+    final newKey = _cartKey(
+      existing.product.id,
+      existing.variant?.name,
+      existing.addons.map((a) => a.name).toList(),
+      noteVal,
+    );
+    final next = Map<String, CartLineItem>.from(state.cart);
+    next.remove(oldKey);
+    final targetExisting = next[newKey];
+    if (targetExisting != null) {
+      next[newKey] = targetExisting.copyWith(qty: targetExisting.qty + existing.qty);
+    } else {
+      next[newKey] = existing.copyWith(
+        cookingNote: noteVal,
+        clearNote: noteVal == null,
       );
     }
     emit(state.copyWith(cart: next));
@@ -825,6 +858,15 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
         },
       );
       _notify('Payment successful for Order #$orderNumber!');
+      final paidOrder = await fetchOrderDetail(orderId, orderNumber: orderNumber);
+      if (paidOrder != null && !isClosed) {
+        final history = await _saveOrderToHistory(paidOrder);
+        if (state.activeOrder?.id == orderId) {
+          emit(state.copyWith(activeOrder: paidOrder, hotelHistory: history));
+        } else {
+          emit(state.copyWith(hotelHistory: history));
+        }
+      }
       if (_currentQr != null) await loadMenu(_currentQr);
     } catch (e) {
       _notify('Payment failed: ${formatErrorMessage(e)}', isError: true);

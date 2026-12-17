@@ -580,12 +580,16 @@ class _VendorWaitersPageState extends State<VendorWaitersPage> {
                                               ),
                                             ),
                                             AppStatusBadge(
-                                              label: waiter.isActive
-                                                  ? 'Active'
-                                                  : 'Off Duty',
-                                              tone: waiter.isActive
+                                              label: !waiter.isActive
+                                                  ? 'Disabled'
+                                                  : waiter.isOnline
+                                                  ? 'ONLINE'
+                                                  : 'OFFLINE',
+                                              tone: !waiter.isActive
+                                                  ? AppStatusTone.neutral
+                                                  : waiter.isOnline
                                                   ? AppStatusTone.success
-                                                  : AppStatusTone.neutral,
+                                                  : AppStatusTone.warning,
                                             ),
                                           ],
                                         ),

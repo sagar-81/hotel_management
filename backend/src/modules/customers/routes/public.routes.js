@@ -9,6 +9,7 @@ const { getSocketIO } = require('../../../realtime/socket');
 const { couponService } = require('../../coupons/coupon.service');
 const { hotelIdParamSchema } = require('../../hotels/validators/hotels.validator');
 const { paymentController } = require('../../payments/controllers/payment.controller');
+const { khataService } = require('../../khata/khata.service');
 const { supportController } = require('../../support/controllers/support.controller');
 const { customerRepository } = require('../repositories/customer.repository');
 const { customerController } = require('../controllers/customer.controller');
@@ -151,6 +152,22 @@ router.post(
         io.to('admin:global').emit('table:call_waiter', payload);
       }
       sendSuccess(res, payload, 'Staff notified!');
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
+  '/hotels/:hotelId/khata',
+  validateRequest({ params: hotelIdParamSchema }),
+  async (req, res, next) => {
+    try {
+      const statement = await khataService.getCustomerKhataStatement(
+        String(req.params.hotelId),
+        req.query?.phone,
+      );
+      sendSuccess(res, statement, 'Customer Khata statement retrieved');
     } catch (error) {
       next(error);
     }

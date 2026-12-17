@@ -316,6 +316,7 @@ class CustomerService {
     let tableId = null;
     let tableNumber = null;
     let defaultWaiterId = null;
+    let defaultWaiterUserId = null;
 
     if (input.qrToken) {
       const qr = await this.repo.findActiveQrByToken(input.qrToken);
@@ -325,7 +326,21 @@ class CustomerService {
       hotel = qr.hotel;
       tableId = qr.table.id;
       tableNumber = qr.table.tableNumber ?? null;
-      defaultWaiterId = qr.table.defaultWaiterId ?? null;
+      if (qr.table.defaultWaiterId && !input.isTakeaway) {
+        const candidateWaiter = await Waiter.findOne({
+          where: {
+            id: qr.table.defaultWaiterId,
+            hotelId: hotel.id,
+            isActive: true,
+            isOnline: true,
+          },
+          attributes: ['id', 'userId'],
+        });
+        if (candidateWaiter) {
+          defaultWaiterId = candidateWaiter.id;
+          defaultWaiterUserId = candidateWaiter.userId ?? null;
+        }
+      }
     } else if (input.hotelSlug) {
       hotel = await this.repo.findActiveHotelBySlug(input.hotelSlug);
       if (!hotel) {
@@ -424,12 +439,15 @@ class CustomerService {
         const lineTotalCents = unitCents * reqItem.quantity;
         subtotalCents += lineTotalCents;
 
+        const cleanNote = reqItem.cookingNote ? String(reqItem.cookingNote).trim() : null;
         itemsToInsert.push({
           hotelId: hotel.id,
           productId: product.id,
           productName: selectedVariant?.name
             ? `${product.name} (${selectedVariant.name})`
             : product.name,
+          productNameLocal: product.nameLocal ?? null,
+          specialInstructions: cleanNote || null,
           mealCourse: product.mealCourse || 'MAIN_COURSE',
           unitPrice: (unitCents / 100).toFixed(2),
           quantity: reqItem.quantity,
@@ -554,6 +572,8 @@ class CustomerService {
         hotelName: hotel.name,
         orderNumber: created.order.orderNumber,
         tableNumber: tableNumber ?? null,
+        waiterId: created.order.waiterId ?? null,
+        waiterUserId: defaultWaiterUserId,
         courseLabel,
         itemsSummary,
         voiceAnnouncement,
@@ -888,11 +908,13 @@ class CustomerService {
           selectedVariant = matchedVariant;
         }
 
+        const cleanNote = reqItem.cookingNote ? String(reqItem.cookingNote).trim() : null;
         const matchedExisting = existingItems.find(
           (ei) =>
             ei.productId === product.id &&
             (ei.selectedVariant?.name || null) ===
-              (selectedVariant?.name || null),
+              (selectedVariant?.name || null) &&
+            (ei.specialInstructions || null) === (cleanNote || null),
         );
 
         if (matchedExisting) {
@@ -916,6 +938,8 @@ class CustomerService {
               productName: selectedVariant?.name
                 ? `${product.name} (${selectedVariant.name})`
                 : product.name,
+              productNameLocal: product.nameLocal ?? null,
+              specialInstructions: cleanNote || null,
               mealCourse: product.mealCourse || 'MAIN_COURSE',
               unitPrice: (unitCents / 100).toFixed(2),
               quantity: reqItem.quantity,

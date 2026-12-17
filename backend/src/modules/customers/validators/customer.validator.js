@@ -5,6 +5,7 @@ const orderItemInputSchema = z.object({
   quantity: z.coerce.number().int().min(1).max(50),
   variantName: z.string().trim().max(80).optional().nullable(),
   addonNames: z.array(z.string().trim().max(80)).default([]),
+  cookingNote: z.string().trim().max(300).optional().nullable(),
 });
 
 const placeCustomerOrderSchema = z

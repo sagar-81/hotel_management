@@ -24,6 +24,10 @@ class OrderRepository {
       where.tableId = options.tableId;
     }
 
+    if (options.waiterId) {
+      where.waiterId = options.waiterId;
+    }
+
     if (options.dateFilter && options.dateFilter !== 'all') {
       const period = resolveDateRange(
         options.dateFilter,
@@ -48,7 +52,7 @@ class OrderRepository {
         {
           model: Waiter,
           as: 'waiter',
-          attributes: ['id', 'userId', 'name', 'phone', 'photoUrl'],
+          attributes: ['id', 'userId', 'name', 'phone', 'photoUrl', 'isOnline'],
         },
       ],
       limit,
@@ -70,6 +74,10 @@ class OrderRepository {
 
     if (options.tableId) {
       where.tableId = options.tableId;
+    }
+
+    if (options.waiterId) {
+      where.waiterId = options.waiterId;
     }
 
     if (options.dateFilter && options.dateFilter !== 'all') {
@@ -110,7 +118,7 @@ class OrderRepository {
         {
           model: Waiter,
           as: 'waiter',
-          attributes: ['id', 'userId', 'name', 'phone', 'photoUrl'],
+          attributes: ['id', 'userId', 'name', 'phone', 'photoUrl', 'isOnline'],
         },
       ],
     });

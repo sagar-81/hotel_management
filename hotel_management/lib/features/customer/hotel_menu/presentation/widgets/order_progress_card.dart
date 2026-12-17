@@ -15,6 +15,8 @@ class OrderProgressCard extends StatelessWidget {
     required this.onPayNow,
     this.onAddMoreItems,
     this.onUpdateTip,
+    this.onViewBill,
+    this.onDownloadBill,
     super.key,
   });
 
@@ -23,6 +25,8 @@ class OrderProgressCard extends StatelessWidget {
   final VoidCallback onPayNow;
   final VoidCallback? onAddMoreItems;
   final ValueChanged<double>? onUpdateTip;
+  final VoidCallback? onViewBill;
+  final VoidCallback? onDownloadBill;
 
   int _stepIndex(String status) {
     switch (status.toUpperCase()) {
@@ -199,47 +203,66 @@ class OrderProgressCard extends StatelessWidget {
               final portionTag = match?.group(2);
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2.5),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        children: [
-                          Text(
-                            '${item.quantity} × $dishName',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(fontWeight: FontWeight.w600),
-                          ),
-                          if (portionTag != null && portionTag.isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            children: [
+                              Text(
+                                '${item.quantity} × $dishName'
+                                '${item.productNameLocal != null ? ' (${item.productNameLocal})' : ''}',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(fontWeight: FontWeight.w600),
                               ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryContainer,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                portionTag.toUpperCase(),
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primary,
+                              if (portionTag != null && portionTag.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryContainer,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    portionTag.toUpperCase(),
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                        ],
-                      ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '₹${item.lineTotal}',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
-                    Text(
-                      '₹${item.lineTotal}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                    if (item.specialInstructions != null &&
+                        item.specialInstructions!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2, left: 4),
+                        child: Text(
+                          'Note: ${item.specialInstructions}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               );
@@ -378,6 +401,99 @@ class OrderProgressCard extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ],
+          if (!isCancelled &&
+              order.isCompletedOrServed &&
+              (onViewBill != null || onDownloadBill != null)) ...[
+            const SizedBox(height: AppSpacing.md),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFDF7),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: const Color(0xFFD97706).withValues(alpha: 0.55),
+                  width: 1.3,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.workspace_premium_rounded,
+                        size: 16,
+                        color: Color(0xFFB45309),
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Official Hotel Royal Bill Ready',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF6B1D2F),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (onViewBill != null)
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF6B1D2F),
+                              side: const BorderSide(
+                                color: Color(0xFFB45309),
+                                width: 1.3,
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: onViewBill,
+                            icon: const AppSvgIcon(
+                              assetPath: AppSvgAssets.view,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              'View Bill',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      if (onViewBill != null && onDownloadBill != null)
+                        const SizedBox(width: 10),
+                      if (onDownloadBill != null)
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF6B1D2F),
+                              foregroundColor: const Color(0xFFFEF3C7),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: onDownloadBill,
+                            icon: const AppSvgIcon(
+                              assetPath: AppSvgAssets.download,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              'Download Bill',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ],

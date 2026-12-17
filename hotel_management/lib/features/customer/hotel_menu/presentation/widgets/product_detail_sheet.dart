@@ -24,6 +24,7 @@ class ProductDetailSheet extends StatefulWidget {
     int qty,
     Map<String, dynamic>? selectedVariant,
     List<Map<String, dynamic>> selectedAddons,
+    String? cookingNote,
   ) onAddToCart;
 
   @override
@@ -32,12 +33,21 @@ class ProductDetailSheet extends StatefulWidget {
 
 class _ProductDetailSheetState extends State<ProductDetailSheet> {
   final PageController _pageController = PageController();
+  final TextEditingController _noteCtrl = TextEditingController();
   int _pageIndex = 0;
   late int _qty;
   int _selectedVariantIdx = 0;
   final Set<String> _selectedAddonNames = {};
   bool _descExpanded = false;
   bool _ingredientsExpanded = false;
+
+  static const List<String> _quickNoteTags = [
+    'Jain (No Onion-Garlic)',
+    'Less Spicy',
+    'Extra Spicy',
+    'No Sugar / Less Sweet',
+    'Extra Butter / Cheese',
+  ];
 
   List<String> get _images {
     final raw = (widget.product['images'] as List<dynamic>? ?? [])
@@ -73,6 +83,7 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
   @override
   void dispose() {
     _pageController.dispose();
+    _noteCtrl.dispose();
     super.dispose();
   }
 
@@ -969,6 +980,81 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
                               ),
                             ],
 
+                            // Cooking Instructions / Taste Preference
+                            const SizedBox(height: AppSpacing.md),
+                            AppCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Cooking Preference / Note (Optional)',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: _quickNoteTags.map((tag) {
+                                      final active = _noteCtrl.text
+                                          .toLowerCase()
+                                          .contains(tag.toLowerCase());
+                                      return FilterChip(
+                                        selected: active,
+                                        label: Text(
+                                          tag,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        onSelected: (on) {
+                                          setState(() {
+                                            final parts = _noteCtrl.text
+                                                .split(',')
+                                                .map((s) => s.trim())
+                                                .where((s) => s.isNotEmpty)
+                                                .toList();
+                                            if (on) {
+                                              if (!parts.any(
+                                                (x) =>
+                                                    x.toLowerCase() ==
+                                                    tag.toLowerCase(),
+                                              )) {
+                                                parts.add(tag);
+                                              }
+                                            } else {
+                                              parts.removeWhere(
+                                                (x) =>
+                                                    x.toLowerCase() ==
+                                                    tag.toLowerCase(),
+                                              );
+                                            }
+                                            _noteCtrl.text = parts.join(', ');
+                                          });
+                                        },
+                                      );
+                                    }).toList(),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _noteCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText:
+                                          'Custom note (e.g. No Onion-Garlic, Extra Spicy)',
+                                      prefixIcon: Icon(
+                                        Icons.edit_note_rounded,
+                                      ),
+                                      isDense: true,
+                                    ),
+                                    onChanged: (_) => setState(() {}),
+                                  ),
+                                ],
+                              ),
+                            ),
+
                             // Preparation Video Link if enabled
                             if (showVideo && videoUrl.isNotEmpty) ...[
                               const SizedBox(height: AppSpacing.md),
@@ -1118,6 +1204,7 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
                                           ? null
                                           : variants[_selectedVariantIdx],
                                       pickedAddons,
+                                      _noteCtrl.text.trim(),
                                     );
                                     Navigator.of(context).pop();
                                   },

@@ -11,6 +11,7 @@ import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 import 'package:hotel_management/features/hotel_vendor/dashboard/presentation/bloc/vendor_dashboard_cubit.dart';
 import 'package:hotel_management/features/hotel_vendor/dashboard/presentation/pages/vendor_dashboard_page.dart';
+import 'package:hotel_management/features/hotel_vendor/khata/presentation/pages/vendor_khata_page.dart';
 import 'package:hotel_management/features/hotel_vendor/menu_products/presentation/pages/vendor_menu_products_page.dart';
 import 'package:hotel_management/features/hotel_vendor/notifications/presentation/bloc/vendor_notifications_cubit.dart';
 import 'package:hotel_management/features/hotel_vendor/notifications/presentation/pages/vendor_notifications_page.dart';
@@ -23,6 +24,7 @@ import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pa
 import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pages/vendor_tables_qr_page.dart';
 import 'package:hotel_management/features/hotel_vendor/waiters/presentation/pages/staff_profile_page.dart';
 import 'package:hotel_management/features/hotel_vendor/waiters/presentation/pages/vendor_waiters_page.dart';
+import 'package:hotel_management/features/hotel_vendor/waiters/presentation/pages/waiter_dashboard_page.dart';
 import 'package:hotel_management/shared/enums/user_role.dart';
 
 /// Adaptive navigation shell for the Hotel Vendor portal with global live
@@ -119,6 +121,12 @@ class VendorShell extends StatefulWidget {
       selectedIcon: Icons.badge,
     ),
     ResponsiveNavDestination(
+      route: AppRoutes.vendorKhata,
+      label: 'Khata / Udhar',
+      icon: Icons.menu_book_outlined,
+      selectedIcon: Icons.menu_book_rounded,
+    ),
+    ResponsiveNavDestination(
       route: AppRoutes.vendorStaffProfile,
       label: 'My Profile',
       icon: Icons.account_circle_outlined,
@@ -165,6 +173,12 @@ class _VendorShellState extends State<VendorShell> {
           eventHotelId != null &&
           eventHotelId != widget.user.hotelId) {
         return;
+      }
+      if (widget.user.role == UserRole.waiter) {
+        final assignedUserId = event['waiterUserId']?.toString();
+        if (assignedUserId == null || assignedUserId != widget.user.id) {
+          return;
+        }
       }
       final orderId = event['orderId']?.toString() ?? '';
       final orderNumber = event['orderNumber']?.toString() ?? 'New';
@@ -273,9 +287,8 @@ class _VendorShellState extends State<VendorShell> {
     final role = widget.user.role;
     final filtered = VendorShell._baseDestinations.where((d) {
       if (role == UserRole.waiter) {
-        return d.route == AppRoutes.vendorOrders ||
-            d.route == AppRoutes.vendorTablesQr ||
-            d.route == AppRoutes.vendorNotifications ||
+        return d.route == AppRoutes.vendorDashboard ||
+            d.route == AppRoutes.vendorOrders ||
             d.route == AppRoutes.vendorStaffProfile;
       }
       if (role == UserRole.kitchenStaff) {
@@ -289,11 +302,15 @@ class _VendorShellState extends State<VendorShell> {
       if (d.route == AppRoutes.vendorOrders) {
         return ResponsiveNavDestination(
           route: d.route,
-          label: role == UserRole.kitchenStaff ? 'Kitchen Queue' : d.label,
+          label: role == UserRole.kitchenStaff
+              ? 'Kitchen Queue'
+              : role == UserRole.waiter
+              ? 'My Orders'
+              : d.label,
           icon: d.icon,
           selectedIcon: d.selectedIcon,
           svgAsset: d.svgAsset,
-          badgeCount: _pendingOrdersCount,
+          badgeCount: role == UserRole.waiter ? 0 : _pendingOrdersCount,
         );
       }
       return d;
@@ -310,10 +327,15 @@ class _VendorShellState extends State<VendorShell> {
           : VendorOrdersPage(userRole: role, currentUserId: widget.user.id);
     } else if (role == UserRole.waiter) {
       body = switch (widget.location) {
-        AppRoutes.vendorTablesQr => const VendorTablesQrPage(isReadOnly: true),
-        AppRoutes.vendorNotifications => const VendorNotificationsPage(),
+        AppRoutes.vendorOrders => VendorOrdersPage(
+          userRole: role,
+          currentUserId: widget.user.id,
+        ),
         AppRoutes.vendorStaffProfile => StaffProfilePage(user: widget.user),
-        _ => VendorOrdersPage(userRole: role, currentUserId: widget.user.id),
+        _ => WaiterDashboardPage(
+          user: widget.user,
+          onNavigate: widget.onNavigate,
+        ),
       };
     } else {
       body = switch (widget.location) {
@@ -333,6 +355,7 @@ class _VendorShellState extends State<VendorShell> {
         AppRoutes.vendorNotifications => const VendorNotificationsPage(),
         AppRoutes.vendorTableAnalytics => const VendorTableAnalyticsPage(),
         AppRoutes.vendorWaiters => const VendorWaitersPage(),
+        AppRoutes.vendorKhata => const VendorKhataPage(),
         AppRoutes.vendorStaffProfile => StaffProfilePage(user: widget.user),
         _ => VendorDashboardPage(
           user: widget.user,
@@ -352,7 +375,13 @@ class _VendorShellState extends State<VendorShell> {
       child: MultiBlocProvider(
         providers: [
           BlocProvider<VendorDashboardCubit>(
-            create: (_) => sl<VendorDashboardCubit>()..loadDashboard(),
+            create: (_) {
+              final cubit = sl<VendorDashboardCubit>();
+              if (role == UserRole.hotelVendor || role == UserRole.superAdmin) {
+                cubit.loadDashboard();
+              }
+              return cubit;
+            },
           ),
           BlocProvider<VendorNotificationsCubit>(
             create: (_) => sl<VendorNotificationsCubit>(),

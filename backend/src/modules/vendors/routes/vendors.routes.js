@@ -12,6 +12,7 @@ const { hashPassword } = require('../../../core/utils/password');
 const { startOfDay } = require('../../../core/utils/dateRange');
 const { sendCreated, sendSuccess } = require('../../../core/utils/response');
 const { Op } = require('sequelize');
+const { getSocketIO } = require('../../../realtime/socket');
 const {
   DiningTable,
   Hotel,
@@ -23,6 +24,7 @@ const {
   Waiter,
 } = require('../../../database/models');
 const { couponService } = require('../../coupons/coupon.service');
+const { khataService } = require('../../khata/khata.service');
 const {
   authenticate,
   authorizeRoles,
@@ -214,33 +216,73 @@ router.get('/staff/me', async (req, res, next) => {
       }),
     ]);
 
-    let stats = { todayOrders: 0, totalOrders: 0, todaySales: '0.00' };
+    let stats = {
+      todayOrders: 0,
+      todayCompletedOrders: 0,
+      activeOrders: 0,
+      readyToServeOrders: 0,
+      completedOrders: 0,
+      totalOrders: 0,
+    };
     if (waiterProfile) {
       const todayStart = startOfDay(new Date());
-      const [todayOrders, totalOrders, todaySalesRaw] = await Promise.all([
+      const completedStatuses = ['SERVED', 'PAYMENT_PENDING', 'PAID'];
+      const activeStatuses = ['PENDING', 'ACCEPTED', 'PREPARING', 'READY'];
+      const [
+        todayOrders,
+        todayCompletedOrders,
+        activeOrders,
+        readyToServeOrders,
+        completedOrders,
+        totalOrders,
+      ] = await Promise.all([
         Order.count({
           where: {
             hotelId: req.tenantId,
             waiterId: waiterProfile.id,
             createdAt: { [Op.gte]: todayStart },
+          },
+        }),
+        Order.count({
+          where: {
+            hotelId: req.tenantId,
+            waiterId: waiterProfile.id,
+            status: { [Op.in]: completedStatuses },
+            createdAt: { [Op.gte]: todayStart },
+          },
+        }),
+        Order.count({
+          where: {
+            hotelId: req.tenantId,
+            waiterId: waiterProfile.id,
+            status: { [Op.in]: activeStatuses },
+          },
+        }),
+        Order.count({
+          where: {
+            hotelId: req.tenantId,
+            waiterId: waiterProfile.id,
+            status: 'READY',
+          },
+        }),
+        Order.count({
+          where: {
+            hotelId: req.tenantId,
+            waiterId: waiterProfile.id,
+            status: { [Op.in]: completedStatuses },
           },
         }),
         Order.count({
           where: { hotelId: req.tenantId, waiterId: waiterProfile.id },
         }),
-        Order.sum('totalAmount', {
-          where: {
-            hotelId: req.tenantId,
-            waiterId: waiterProfile.id,
-            status: 'PAID',
-            createdAt: { [Op.gte]: todayStart },
-          },
-        }),
       ]);
       stats = {
         todayOrders,
+        todayCompletedOrders,
+        activeOrders,
+        readyToServeOrders,
+        completedOrders,
         totalOrders,
-        todaySales: Number(todaySalesRaw || 0).toFixed(2),
       };
     }
 
@@ -286,6 +328,8 @@ router.patch('/staff/me', async (req, res, next) => {
           ? String(req.body.photoUrl).trim()
           : null
         : undefined;
+    const isOnline =
+      req.body?.isOnline !== undefined ? Boolean(req.body.isOnline) : undefined;
 
     await sequelize.transaction(async (transaction) => {
       if (name || phone) {
@@ -303,6 +347,7 @@ router.patch('/staff/me', async (req, res, next) => {
             ...(name ? { name } : {}),
             ...(phone ? { phone } : {}),
             ...(photoUrl !== undefined ? { photoUrl } : {}),
+            ...(isOnline !== undefined ? { isOnline } : {}),
           },
           { transaction },
         );
@@ -317,6 +362,18 @@ router.patch('/staff/me', async (req, res, next) => {
         );
       }
     });
+
+    if (waiterProfile && isOnline !== undefined) {
+      const io = getSocketIO();
+      if (io) {
+        io.to(`hotel:${req.tenantId}`).emit('waiter:availability_updated', {
+          waiterId: waiterProfile.id,
+          userId: req.user.id,
+          name: waiterProfile.name,
+          isOnline: waiterProfile.isOnline,
+        });
+      }
+    }
 
     sendSuccess(
       res,
@@ -639,6 +696,9 @@ router.put('/kitchen-staff/:id', requireManagerOrAdmin, async (req, res, next) =
     if (req.body?.isActive !== undefined) {
       patch.isActive = Boolean(req.body.isActive);
     }
+    if (req.body?.isOnline !== undefined) {
+      patch.isOnline = Boolean(req.body.isOnline);
+    }
 
     await sequelize.transaction(async (transaction) => {
       const userId = await upsertStaffLoginUser({
@@ -784,6 +844,9 @@ router.put('/waiters/:id', requireManagerOrAdmin, async (req, res, next) => {
     if (req.body?.isActive !== undefined) {
       patch.isActive = Boolean(req.body.isActive);
     }
+    if (req.body?.isOnline !== undefined) {
+      patch.isOnline = Boolean(req.body.isOnline);
+    }
 
     await sequelize.transaction(async (transaction) => {
       const userId = await upsertStaffLoginUser({
@@ -835,6 +898,31 @@ router.use('/products', requireManagerOnWrite, productRoutes);
 router.use('/tables', requireManagerOnWrite, tableRoutes);
 router.use('/orders', vendorOrderRoutes);
 router.use('/payments', requireManagerOrAdmin, vendorPaymentRoutes);
+
+router.get('/khata', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await khataService.listVendorKhata(req.tenantId, {
+      search: req.query?.search,
+      phone: req.query?.phone,
+    });
+    sendSuccess(res, data, 'Khata ledger retrieved successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/khata/settle', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const entry = await khataService.settleCustomerKhata(
+      req.tenantId,
+      req.user?.id ?? null,
+      req.body,
+    );
+    sendCreated(res, entry, 'Khata payment recorded successfully');
+  } catch (error) {
+    next(error);
+  }
+});
 router.use('/notifications', vendorNotificationRoutes);
 router.use('/reports', requireManagerOrAdmin, vendorReportRoutes);
 router.use('/', vendorSupportRoutes);

@@ -110,6 +110,17 @@ Order.init(
       defaultValue: false,
       field: 'is_takeaway',
     },
+    isCredit: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: 'is_credit',
+    },
+    paymentMethod: {
+      type: DataTypes.STRING(30),
+      allowNull: true,
+      field: 'payment_method',
+    },
     paymentSplit: {
       type: DataTypes.JSON,
       allowNull: true,

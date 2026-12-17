@@ -10,6 +10,9 @@ const {
 const { orderController } = require('../controllers/order.controller');
 const {
   assignWaiterSchema,
+  markKhataSchema,
+  mergeOrderSchema,
+  quickOrderSchema,
   transferTableSchema,
   updateOrderStatusSchema,
 } = require('../validators/order.validator');
@@ -76,6 +79,27 @@ router.patch(
   authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.WAITER, UserRole.ADMIN),
   validateRequest({ params: uuidParamSchema, body: transferTableSchema }),
   (req, res, next) => orderController.transferTable(req, res, next),
+);
+
+router.post(
+  '/quick',
+  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.WAITER, UserRole.ADMIN),
+  validateRequest({ body: quickOrderSchema }),
+  (req, res, next) => orderController.createQuickOrder(req, res, next),
+);
+
+router.post(
+  '/:id/khata',
+  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.ADMIN),
+  validateRequest({ params: uuidParamSchema, body: markKhataSchema }),
+  (req, res, next) => orderController.markAsKhata(req, res, next),
+);
+
+router.post(
+  '/:id/merge',
+  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.ADMIN),
+  validateRequest({ params: uuidParamSchema, body: mergeOrderSchema }),
+  (req, res, next) => orderController.mergeOrders(req, res, next),
 );
 
 router.post(

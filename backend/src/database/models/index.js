@@ -9,6 +9,7 @@ const { HotelFaq } = require('./HotelFaq');
 const { HotelFeatureOverride } = require('./HotelFeatureOverride');
 const { HotelPaymentGatewayConfig } = require('./HotelPaymentGatewayConfig');
 const { HotelUser } = require('./HotelUser');
+const { KhataEntry } = require('./KhataEntry');
 const { KitchenStaff } = require('./KitchenStaff');
 const { Waiter } = require('./Waiter');
 const { Notification } = require('./Notification');
@@ -202,6 +203,12 @@ function initializeAssociations() {
   Waiter.hasMany(DiningTable, { foreignKey: 'defaultWaiterId', as: 'assignedTables' });
   DiningTable.belongsTo(Waiter, { foreignKey: 'defaultWaiterId', as: 'defaultWaiter' });
 
+  // Hotel <-> KhataEntry <-> Order
+  Hotel.hasMany(KhataEntry, { foreignKey: 'hotelId', as: 'khataEntries' });
+  KhataEntry.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
+  Order.hasMany(KhataEntry, { foreignKey: 'orderId', as: 'khataEntries' });
+  KhataEntry.belongsTo(Order, { foreignKey: 'orderId', as: 'order' });
+
   associationsInitialized = true;
 }
 
@@ -225,6 +232,7 @@ module.exports = {
   Product,
   ProductRating,
   HotelFaq,
+  KhataEntry,
   KitchenStaff,
   Waiter,
   CustomerFeedback,

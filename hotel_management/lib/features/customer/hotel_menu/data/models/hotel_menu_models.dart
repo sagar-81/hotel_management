@@ -617,12 +617,14 @@ class CartLineItem extends Equatable {
     required this.qty,
     this.variant,
     this.addons = const [],
+    this.cookingNote,
   });
 
   final MenuProduct product;
   final int qty;
   final ProductVariant? variant;
   final List<ProductAddon> addons;
+  final String? cookingNote;
 
   double get addonsTotal => addons.fold(0.0, (sum, a) => sum + a.price);
 
@@ -631,11 +633,16 @@ class CartLineItem extends Equatable {
           .clamp(0.0, 99999999.0);
   double get lineTotal => unitPrice * qty;
 
-  CartLineItem copyWith({int? qty}) => CartLineItem(
+  CartLineItem copyWith({
+    int? qty,
+    String? cookingNote,
+    bool clearNote = false,
+  }) => CartLineItem(
     product: product,
     qty: qty ?? this.qty,
     variant: variant,
     addons: addons,
+    cookingNote: clearNote ? null : (cookingNote ?? this.cookingNote),
   );
 
   Map<String, dynamic> toOrderItemPayload() => {
@@ -645,10 +652,12 @@ class CartLineItem extends Equatable {
       'variantName': variant!.name,
     if (addons.isNotEmpty)
       'addonNames': addons.map((a) => a.name).toList(),
+    if (cookingNote != null && cookingNote!.trim().isNotEmpty)
+      'cookingNote': cookingNote!.trim(),
   };
 
   @override
-  List<Object?> get props => [product.id, qty, variant, addons];
+  List<Object?> get props => [product.id, qty, variant, addons, cookingNote];
 }
 
 class CouponValidationResult extends Equatable {
@@ -683,6 +692,8 @@ class CustomerOrderItem extends Equatable {
     required this.quantity,
     required this.unitPrice,
     required this.lineTotal,
+    this.productNameLocal,
+    this.specialInstructions,
   });
 
   final String id;
@@ -691,8 +702,12 @@ class CustomerOrderItem extends Equatable {
   final int quantity;
   final String unitPrice;
   final String lineTotal;
+  final String? productNameLocal;
+  final String? specialInstructions;
 
   factory CustomerOrderItem.fromJson(Map<String, dynamic> json) {
+    final local = json['productNameLocal']?.toString().trim();
+    final instr = json['specialInstructions']?.toString().trim();
     return CustomerOrderItem(
       id: json['id']?.toString() ?? '',
       productId: json['productId']?.toString() ?? '',
@@ -701,6 +716,8 @@ class CustomerOrderItem extends Equatable {
       quantity: (json['quantity'] as num?)?.toInt() ?? 1,
       unitPrice: json['unitPrice']?.toString() ?? '0.00',
       lineTotal: json['lineTotal']?.toString() ?? '0.00',
+      productNameLocal: (local != null && local.isNotEmpty) ? local : null,
+      specialInstructions: (instr != null && instr.isNotEmpty) ? instr : null,
     );
   }
 
@@ -711,10 +728,21 @@ class CustomerOrderItem extends Equatable {
     'quantity': quantity,
     'unitPrice': unitPrice,
     'lineTotal': lineTotal,
+    if (productNameLocal != null) 'productNameLocal': productNameLocal,
+    if (specialInstructions != null)
+      'specialInstructions': specialInstructions,
   };
 
   @override
-  List<Object?> get props => [id, productId, productName, quantity, lineTotal];
+  List<Object?> get props => [
+    id,
+    productId,
+    productName,
+    quantity,
+    lineTotal,
+    productNameLocal,
+    specialInstructions,
+  ];
 }
 
 class AssignedWaiter extends Equatable {
@@ -764,6 +792,9 @@ class CustomerOrder extends Equatable {
     required this.tipAmount,
     required this.totalAmount,
     this.isTakeaway = false,
+    this.tableNumber,
+    this.customerName,
+    this.customerPhone,
     this.paymentSplit,
     this.couponCode,
     this.createdAt,
@@ -784,6 +815,9 @@ class CustomerOrder extends Equatable {
   final String tipAmount;
   final String totalAmount;
   final bool isTakeaway;
+  final String? tableNumber;
+  final String? customerName;
+  final String? customerPhone;
   final Map<String, dynamic>? paymentSplit;
   final String? couponCode;
   final String? createdAt;
@@ -796,6 +830,11 @@ class CustomerOrder extends Equatable {
       status.toUpperCase() == 'PAID' || paymentStatus.toUpperCase() == 'PAID';
   bool get isCancelled =>
       status.toUpperCase() == 'CANCELLED' || status.toUpperCase() == 'REJECTED';
+  bool get isCompletedOrServed {
+    final s = status.toUpperCase();
+    return isPaid || s == 'SERVED' || s == 'COMPLETED' || s == 'PAYMENT_PENDING';
+  }
+
   bool get canRateItems {
     final s = status.toUpperCase();
     return s == 'SERVED' || s == 'PAYMENT_PENDING' || s == 'PAID';
@@ -820,6 +859,9 @@ class CustomerOrder extends Equatable {
       tipAmount: tipAmount,
       totalAmount: totalAmount,
       isTakeaway: isTakeaway,
+      tableNumber: tableNumber,
+      customerName: customerName,
+      customerPhone: customerPhone,
       paymentSplit: paymentSplit,
       couponCode: couponCode,
       createdAt: createdAt,
@@ -843,6 +885,7 @@ class CustomerOrder extends Equatable {
       }
     }
     final rawWaiter = json['waiter'] as Map<String, dynamic>?;
+    final rawTable = json['table'] as Map<String, dynamic>?;
     final rawSplit = json['paymentSplit'] as Map<String, dynamic>?;
     return CustomerOrder(
       id: json['id']?.toString() ?? '',
@@ -856,6 +899,11 @@ class CustomerOrder extends Equatable {
       tipAmount: json['tipAmount']?.toString() ?? '0.00',
       totalAmount: json['totalAmount']?.toString() ?? '0.00',
       isTakeaway: json['isTakeaway'] == true,
+      tableNumber:
+          rawTable?['tableNumber']?.toString() ??
+          json['tableNumber']?.toString(),
+      customerName: json['customerName']?.toString(),
+      customerPhone: json['customerPhone']?.toString(),
       paymentSplit: rawSplit,
       couponCode: json['couponCode']?.toString(),
       createdAt: json['createdAt']?.toString() ?? json['placedAt']?.toString(),
@@ -879,6 +927,9 @@ class CustomerOrder extends Equatable {
     'tipAmount': tipAmount,
     'totalAmount': totalAmount,
     'isTakeaway': isTakeaway,
+    'tableNumber': tableNumber,
+    'customerName': customerName,
+    'customerPhone': customerPhone,
     'paymentSplit': paymentSplit,
     'createdAt': createdAt,
     'updatedAt': updatedAt,
@@ -895,6 +946,9 @@ class CustomerOrder extends Equatable {
     tipAmount,
     totalAmount,
     isTakeaway,
+    tableNumber,
+    customerName,
+    customerPhone,
     paymentSplit,
     items,
     waiter,

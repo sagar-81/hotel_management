@@ -6,6 +6,8 @@ import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
 import 'package:hotel_management/core/localization/app_localizations.dart';
 import 'package:hotel_management/core/network/api_client.dart';
+import 'package:hotel_management/core/network/api_endpoints.dart';
+import 'package:hotel_management/core/services/royal_bill_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/external_launcher.dart';
@@ -16,6 +18,7 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/core/widgets/language_switcher.dart';
 import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
@@ -266,11 +269,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (_) => HotelDetailPage(
-          hotel: hotel,
-          table: table,
-          faqs: faqs,
-        ),
+        builder: (_) => HotelDetailPage(hotel: hotel, table: table, faqs: faqs),
       ),
     );
   }
@@ -285,7 +284,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           product: product.raw,
           currency: hotel?.currency ?? 'INR',
           initialQty: state.productQtyInCart(product.id),
-          onAddToCart: (qty, variantJson, addonJsons) {
+          onAddToCart: (qty, variantJson, addonJsons, cookingNote) {
             final variant = variantJson != null
                 ? ProductVariant.fromJson(variantJson)
                 : null;
@@ -295,6 +294,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
               qty: qty,
               variant: variant,
               addons: addons,
+              cookingNote: cookingNote,
             );
           },
         ),
@@ -316,18 +316,18 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
         const msg = 'Please enter your Name.';
         setState(() => _checkoutValidationError = msg);
         onValidationChanged?.call(msg);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text(msg)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text(msg)));
         return;
       }
       if (!AppInputValidators.isValidPhone10(_phoneCtrl.text.trim())) {
         const msg = 'Please enter a valid 10-digit Mobile Number.';
         setState(() => _checkoutValidationError = msg);
         onValidationChanged?.call(msg);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text(msg)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text(msg)));
         return;
       }
     }
@@ -410,7 +410,9 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: AppColors.primary.withValues(alpha: 0.25),
+                                color: AppColors.primary.withValues(
+                                  alpha: 0.25,
+                                ),
                                 width: 1.5,
                               ),
                             ),
@@ -504,8 +506,9 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           ),
           icon: CircleAvatar(
             radius: 28,
-            backgroundColor: (isClosed ? AppColors.error : const Color(0xFFF59E0B))
-                .withValues(alpha: 0.14),
+            backgroundColor:
+                (isClosed ? AppColors.error : const Color(0xFFF59E0B))
+                    .withValues(alpha: 0.14),
             child: Icon(
               isClosed
                   ? Icons.store_mall_directory_outlined
@@ -555,8 +558,9 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           actions: [
             FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor:
-                    isClosed ? AppColors.error : const Color(0xFFD97706),
+                backgroundColor: isClosed
+                    ? AppColors.error
+                    : const Color(0xFFD97706),
               ),
               onPressed: () => Navigator.of(ctx).pop(),
               child: Text(isClosed ? 'View Menu Only' : 'Got It'),
@@ -649,11 +653,8 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
             title: InkWell(
               onTap: state.hotel == null
                   ? null
-                  : () => _openHotelDetail(
-                      state.hotel!,
-                      state.table,
-                      state.faqs,
-                    ),
+                  : () =>
+                        _openHotelDetail(state.hotel!, state.table, state.faqs),
               child: Row(
                 children: [
                   Expanded(
@@ -816,38 +817,89 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                         );
                       },
                     ),
-                    if (state.activeOrder != null) ...[
+                    if (state.activeOrder != null ||
+                        state.hotelHistory.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          ChoiceChip(
-                            avatar: const Icon(
-                              Icons.restaurant_menu_rounded,
-                              size: 17,
+                          if (state.activeOrder != null) ...[
+                            ChoiceChip(
+                              avatar: const Icon(
+                                Icons.restaurant_menu_rounded,
+                                size: 17,
+                              ),
+                              label: Text('Menu (${state.products.length})'),
+                              selected:
+                                  state.activeSection == HotelMenuSection.menu,
+                              onSelected: (_) =>
+                                  cubit.selectSection(HotelMenuSection.menu),
                             ),
-                            label: Text('Menu (${state.products.length})'),
-                            selected:
-                                state.activeSection == HotelMenuSection.menu,
-                            onSelected: (_) =>
-                                cubit.selectSection(HotelMenuSection.menu),
-                          ),
-                          ChoiceChip(
-                            avatar: const Icon(
-                              Icons.receipt_long_rounded,
-                              size: 17,
-                            ),
-                            label: Text(
-                              'Current Order (${state.activeOrder!.status})',
-                            ),
-                            selected:
-                                state.activeSection ==
+                            ChoiceChip(
+                              avatar: const Icon(
+                                Icons.receipt_long_rounded,
+                                size: 17,
+                              ),
+                              label: Text(
+                                'Current Order (${state.activeOrder!.status})',
+                              ),
+                              selected:
+                                  state.activeSection ==
+                                  HotelMenuSection.currentOrder,
+                              onSelected: (_) => cubit.selectSection(
                                 HotelMenuSection.currentOrder,
-                            onSelected: (_) => cubit.selectSection(
-                              HotelMenuSection.currentOrder,
+                              ),
                             ),
-                          ),
+                          ],
+                          if (state.hotelHistory.isNotEmpty)
+                            ActionChip(
+                              avatar: const Icon(
+                                Icons.history_rounded,
+                                size: 17,
+                                color: Color(0xFF1E3A8A),
+                              ),
+                              backgroundColor: const Color(0xFFEFF6FF),
+                              side: BorderSide(
+                                color: AppColors.primary.withValues(alpha: 0.3),
+                              ),
+                              label: Text(
+                                'Past Orders (${state.hotelHistory.length})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF1E3A8A),
+                                ),
+                              ),
+                              onPressed: () => _openPastOrdersSheet(
+                                context,
+                                cubit,
+                                state,
+                                hotel,
+                                currency,
+                              ),
+                            ),
+                          ActionChip(
+                              avatar: const Icon(
+                                Icons.menu_book_rounded,
+                                size: 17,
+                                color: Color(0xFF92400E),
+                              ),
+                              backgroundColor: const Color(0xFFFFFBEB),
+                              side: const BorderSide(
+                                color: Color(0xFFFCD34D),
+                              ),
+                              label: const Text(
+                                'Khata / Udhar',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF92400E),
+                                ),
+                              ),
+                              onPressed: () => _openCustomerKhataSheet(
+                                context,
+                                hotel,
+                              ),
+                            ),
                         ],
                       ),
                     ],
@@ -902,6 +954,34 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                         ),
                         onAddMoreItems: cubit.startAddingToActiveOrder,
                         onUpdateTip: cubit.updateActiveOrderTip,
+                        onViewBill: () {
+                          final active = state.activeOrder!;
+                          final tableLbl = state.table != null
+                              ? 'Table ${state.table!.tableNumber}'
+                              : null;
+                          RoyalBillService.showBillDialog(
+                            context,
+                            hotel: BillHotelProfile.fromPublicHotelInfo(hotel),
+                            order: BillOrderData.fromCustomerOrder(
+                              active,
+                              tableLabel: tableLbl,
+                            ),
+                          );
+                        },
+                        onDownloadBill: () {
+                          final active = state.activeOrder!;
+                          final tableLbl = state.table != null
+                              ? 'Table ${state.table!.tableNumber}'
+                              : null;
+                          RoyalBillService.downloadBill(
+                            context,
+                            hotel: BillHotelProfile.fromPublicHotelInfo(hotel),
+                            order: BillOrderData.fromCustomerOrder(
+                              active,
+                              tableLabel: tableLbl,
+                            ),
+                          );
+                        },
                       ),
                     ],
                     if (state.activeSection == HotelMenuSection.menu) ...[
@@ -951,14 +1031,6 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                         ),
                       ],
                     ],
-                    if (state.hotelHistory.isNotEmpty)
-                      _buildPastOrdersSection(
-                        context,
-                        cubit,
-                        state,
-                        hotel,
-                        currency,
-                      ),
                     if (state.faqs.isNotEmpty ||
                         (hotel.termsAndConditions?.trim().isNotEmpty == true) ||
                         (hotel.privacyPolicy?.trim().isNotEmpty == true))
@@ -1230,7 +1302,9 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                             onTap: () => _showCallWaiterSheet(
                               context,
                               context.read<HotelMenuCubit>(),
-                              table?.tableNumber ?? widget.qrData?.tableId ?? '-',
+                              table?.tableNumber ??
+                                  widget.qrData?.tableId ??
+                                  '-',
                             ),
                           ),
                         ],
@@ -1558,6 +1632,421 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
         ),
       ),
     );
+  }
+
+  Future<void> _editCartItemCookingNote(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    String itemKey,
+    String dishName,
+    String? currentNote,
+  ) async {
+    final ctrl = TextEditingController(text: currentNote ?? '');
+    const presets = [
+      'Jain (No Onion-Garlic)',
+      'Extra Spicy',
+      'Less Spicy',
+      'No Sugar / Less Oil',
+      'Extra Butter / Cheese',
+    ];
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Cooking Note • $dishName'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: presets.map((p) {
+                    final selected = ctrl.text.trim() == p;
+                    return FilterChip(
+                      label: Text(p, style: const TextStyle(fontSize: 12)),
+                      selected: selected,
+                      onSelected: (_) {
+                        setDialogState(() {
+                          ctrl.text = selected ? '' : p;
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  maxLength: 200,
+                  decoration: const InputDecoration(
+                    labelText: 'Custom kitchen instruction',
+                    hintText: 'e.g. No garlic, well cooked, extra spicy...',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(''),
+              child: const Text('Clear'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: const Text('Save Note'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (updated == null || !context.mounted) return;
+    cubit.updateCartItemNote(itemKey, updated.isEmpty ? null : updated);
+  }
+
+  Future<void> _openCustomerKhataSheet(
+    BuildContext context,
+    PublicHotelInfo hotel,
+  ) async {
+    final phoneCtrl = TextEditingController(text: _phoneCtrl.text.trim());
+    Map<String, dynamic>? khataData;
+    String? errorMsg;
+    bool loading = false;
+    bool initialized = false;
+
+    Future<void> fetchKhata(
+      void Function(VoidCallback) setSheetState,
+    ) async {
+      final phone = phoneCtrl.text.trim();
+      if (phone.length < 10) {
+        setSheetState(() {
+          errorMsg = 'Enter your 10-digit mobile number to view your Udhar / Khata ledger.';
+          khataData = null;
+        });
+        return;
+      }
+      setSheetState(() {
+        loading = true;
+        errorMsg = null;
+      });
+      try {
+        final res = await sl<ApiClient>().get<Map<String, dynamic>>(
+          '${ApiEndpoints.publicHotels}/${hotel.id}/khata',
+          queryParameters: {'phone': phone},
+        );
+        setSheetState(() {
+          loading = false;
+          khataData = res.data?['data'] as Map<String, dynamic>?;
+        });
+      } catch (e) {
+        setSheetState(() {
+          loading = false;
+          errorMsg = e.toString().replaceFirst('Exception: ', '');
+        });
+      }
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          if (!initialized) {
+            initialized = true;
+            if (phoneCtrl.text.trim().length >= 10) {
+              Future.microtask(() => fetchKhata(setSheetState));
+            }
+          }
+          final summary =
+              khataData?['summary'] as Map<String, dynamic>? ?? const {};
+          final entries = (khataData?['entries'] as List<dynamic>? ?? [])
+              .whereType<Map<String, dynamic>>()
+              .toList();
+          final pending =
+              summary['pendingBalance']?.toString() ?? '0.00';
+          final totalCredit =
+              summary['totalCredit']?.toString() ?? '0.00';
+          final totalPaid = summary['totalPaid']?.toString() ?? '0.00';
+
+          return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
+            ),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.border,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 16, 10),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.menu_book_rounded,
+                        color: Color(0xFF92400E),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Udhar / Khata Book • ${hotel.name}',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: AppTextField(
+                          controller: phoneCtrl,
+                          label: 'Mobile Number (10 digits)',
+                          prefixIcon: Icons.phone_outlined,
+                          keyboardType: TextInputType.phone,
+                          inputFormatters: AppInputValidators.phoneFormatters,
+                          maxLength: 10,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton(
+                        onPressed: loading
+                            ? null
+                            : () => fetchKhata(setSheetState),
+                        child: const Text('Check'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Divider(height: 1),
+                Expanded(
+                  child: loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : errorMsg != null
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Text(
+                                  errorMsg!,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: AppColors.error),
+                                ),
+                              ),
+                            )
+                          : khataData == null
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(24),
+                                    child: Text(
+                                      'Enter your mobile number to view your pending Udhar, bill history, dates, and payments at ${hotel.name}.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : ListView(
+                                  padding: const EdgeInsets.all(16),
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(14),
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            Color(0xFF92400E),
+                                            Color(0xFFD97706),
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              const Text(
+                                                'PENDING UDHAR BALANCE',
+                                                style: TextStyle(
+                                                  color: Colors.white70,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                '₹$pending',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 24,
+                                                  fontWeight: FontWeight.w900,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              Text(
+                                                'Total Billed: ₹$totalCredit',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                'Paid: ₹$totalPaid',
+                                                style: const TextStyle(
+                                                  color: Color(0xFFD1FAE5),
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    if (entries.isEmpty)
+                                      Center(
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(20),
+                                          child: Text(
+                                            'No Udhar / Khata entries found for this mobile number.',
+                                            style: TextStyle(
+                                              color: AppColors.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      ...entries.map((entry) {
+                                        final isDebit =
+                                            entry['entryType'] == 'DEBIT';
+                                        final orderObj =
+                                            entry['order']
+                                                as Map<String, dynamic>?;
+                                        final billNo =
+                                            orderObj?['orderNumber']
+                                                ?.toString();
+                                        final ts = extractOrderTimestamp(entry);
+                                        return Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 8,
+                                          ),
+                                          child: AppCard(
+                                            padding: const EdgeInsets.all(12),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  isDebit
+                                                      ? Icons.arrow_upward_rounded
+                                                      : Icons.check_circle_rounded,
+                                                  color: isDebit
+                                                      ? const Color(0xFFB45309)
+                                                      : AppColors.success,
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        isDebit
+                                                            ? 'Udhar Bill${billNo != null ? ' • #$billNo' : ''}'
+                                                            : 'Payment Received (${entry['paymentMethod'] ?? 'CASH'})',
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
+                                                      ),
+                                                      if (ts != null) ...[
+                                                        const SizedBox(height: 3),
+                                                        OrderDateTimeBadge(
+                                                          timestamp: ts,
+                                                          compact: true,
+                                                        ),
+                                                      ],
+                                                      if (entry['note'] != null &&
+                                                          entry['note']
+                                                              .toString()
+                                                              .trim()
+                                                              .isNotEmpty) ...[
+                                                        const SizedBox(height: 3),
+                                                        Text(
+                                                          entry['note']
+                                                              .toString(),
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            color: AppColors
+                                                                .textSecondary,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ],
+                                                  ),
+                                                ),
+                                                Text(
+                                                  '${isDebit ? '+' : '-'}₹${entry['amount'] ?? '0.00'}',
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w900,
+                                                    fontSize: 15,
+                                                    color: isDebit
+                                                        ? const Color(0xFFB45309)
+                                                        : AppColors.success,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      }),
+                                  ],
+                                ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    phoneCtrl.dispose();
   }
 
   Future<void> _openPastOrdersSheet(
@@ -2013,7 +2502,8 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                       height: 1.15,
                     ),
                   ),
-                  if (p.nameLocal != null && p.nameLocal!.trim().isNotEmpty) ...[
+                  if (p.nameLocal != null &&
+                      p.nameLocal!.trim().isNotEmpty) ...[
                     const SizedBox(height: 1),
                     Text(
                       p.nameLocal!.trim(),
@@ -2690,268 +3180,372 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           ),
           const SizedBox(height: AppSpacing.xs),
         ],
-          ...state.cart.entries.map((entry) {
-            final item = entry.value;
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      children: [
-                        Text(
-                          item.product.name,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        if (item.variant != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryContainer,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              item.variant!.name,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.primary,
+        ...state.cart.entries.map((entry) {
+          final item = entry.value;
+          final note = item.cookingNote?.trim();
+          final hasNote = note != null && note.isNotEmpty;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            item.product.name,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          if (item.variant != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                item.variant!.name,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primary,
+                                ),
                               ),
                             ),
+                          for (final addon in item.addons)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFECFDF5),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '+ ${addon.name}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF047857),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      '₹${item.lineTotal.toStringAsFixed(2)}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      icon: const Icon(Icons.remove_circle_outline, size: 18),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: () => cubit.decrementCartItemByKey(entry.key),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        '${item.qty}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline, size: 18),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      onPressed: () => cubit.incrementCartItemByKey(entry.key),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: InkWell(
+                    onTap: () => _editCartItemCookingNote(
+                      context,
+                      cubit,
+                      entry.key,
+                      item.product.name,
+                      note,
+                    ),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: hasNote
+                            ? const Color(0xFFFFFBEB)
+                            : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: hasNote
+                              ? const Color(0xFFFCD34D)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            hasNote
+                                ? Icons.edit_note_rounded
+                                : Icons.add_comment_outlined,
+                            size: 14,
+                            color: hasNote
+                                ? const Color(0xFF92400E)
+                                : AppColors.textSecondary,
                           ),
-                        for (final addon in item.addons)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFECFDF5),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
+                          const SizedBox(width: 4),
+                          Flexible(
                             child: Text(
-                              '+ ${addon.name}',
-                              style: const TextStyle(
+                              hasNote
+                                  ? 'Note: $note'
+                                  : '+ Cooking Note (Jain / Spicy)',
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF047857),
+                                color: hasNote
+                                    ? const Color(0xFF92400E)
+                                    : AppColors.textSecondary,
                               ),
                             ),
                           ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                  Text(
-                    '₹${item.lineTotal.toStringAsFixed(2)}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    icon: const Icon(Icons.remove_circle_outline, size: 18),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => cubit.decrementCartItemByKey(entry.key),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      '${item.qty}',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.add_circle_outline, size: 18),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => cubit.incrementCartItemByKey(entry.key),
-                  ),
-                ],
+                ),
+              ],
+            ),
+          );
+        }),
+        const Divider(height: 16),
+        if (!state.addingToActiveOrder) ...[
+          const SizedBox(height: AppSpacing.xs),
+          SegmentedButton<bool>(
+            segments: [
+              ButtonSegment<bool>(
+                value: false,
+                icon: const Icon(Icons.table_restaurant_outlined, size: 17),
+                label: Text(
+                  state.table != null
+                      ? 'Dine-In (Table ${state.table!.tableNumber})'
+                      : 'Dine-In',
+                ),
               ),
-            );
-          }),
-          const Divider(height: 16),
-          if (!state.addingToActiveOrder) ...[
-            const SizedBox(height: AppSpacing.xs),
-            SegmentedButton<bool>(
-              segments: [
-                ButtonSegment<bool>(
-                  value: false,
-                  icon: const Icon(Icons.table_restaurant_outlined, size: 17),
-                  label: Text(
-                    state.table != null
-                        ? 'Dine-In (Table ${state.table!.tableNumber})'
-                        : 'Dine-In',
-                  ),
-                ),
-                const ButtonSegment<bool>(
-                  value: true,
-                  icon: Icon(Icons.takeout_dining_outlined, size: 17),
-                  label: Text('Takeaway / Parcel'),
-                ),
-              ],
-              selected: {state.isTakeaway},
-              onSelectionChanged: (sel) => cubit.setTakeaway(sel.first),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            AppTextField(
-              controller: _nameCtrl,
-              label: context.tr('your_name'),
-              prefixIcon: Icons.person_outline,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            AppTextField(
-              controller: _phoneCtrl,
-              label: context.tr('mobile_number'),
-              prefixIcon: Icons.phone_outlined,
-              keyboardType: TextInputType.phone,
-              inputFormatters: AppInputValidators.phoneFormatters,
-              maxLength: 10,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            AppTextField(
-              controller: _notesCtrl,
-              label: context.tr('kitchen_notes'),
-              prefixIcon: Icons.note_outlined,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: AppTextField(
-                    controller: _couponCtrl,
-                    label: 'Coupon Code (optional)',
-                    prefixIcon: Icons.local_offer_outlined,
-                    enabled: state.appliedCoupon == null,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                if (state.appliedCoupon == null)
-                  AppButton(
-                    label: state.applyingCoupon ? '...' : 'Apply',
-                    fullWidth: false,
-                    onPressed: state.applyingCoupon
-                        ? null
-                        : () => cubit.applyCoupon(_couponCtrl.text),
-                  )
-                else
-                  OutlinedButton(
-                    onPressed: () {
-                      _couponCtrl.clear();
-                      cubit.removeCoupon();
-                    },
-                    child: const Text('Remove'),
-                  ),
-              ],
-            ),
-            if (state.couponError != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                state.couponError!,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  fontSize: 12,
-                ),
+              const ButtonSegment<bool>(
+                value: true,
+                icon: Icon(Icons.takeout_dining_outlined, size: 17),
+                label: Text('Takeaway / Parcel'),
               ),
             ],
-          ],
+            selected: {state.isTakeaway},
+            onSelectionChanged: (sel) => cubit.setTakeaway(sel.first),
+          ),
           const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Tip for Hotel (Optional)',
-            style: Theme.of(
-              context,
-            ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+          AppTextField(
+            controller: _nameCtrl,
+            label: context.tr('your_name'),
+            prefixIcon: Icons.person_outline,
           ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: _phoneCtrl,
+            label: context.tr('mobile_number'),
+            prefixIcon: Icons.phone_outlined,
+            keyboardType: TextInputType.phone,
+            inputFormatters: AppInputValidators.phoneFormatters,
+            maxLength: 10,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: _notesCtrl,
+            label: context.tr('kitchen_notes'),
+            prefixIcon: Icons.note_outlined,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              for (final amt in [0.0, 10.0, 20.0, 50.0, 100.0])
-                ChoiceChip(
-                  label: Text(amt == 0 ? 'No Tip' : '₹${amt.toInt()}'),
-                  selected: state.tipAmount == amt,
-                  onSelected: (_) => cubit.setTipAmount(amt),
+              Expanded(
+                child: AppTextField(
+                  controller: _couponCtrl,
+                  label: 'Coupon Code (optional)',
+                  prefixIcon: Icons.local_offer_outlined,
+                  enabled: state.appliedCoupon == null,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              if (state.appliedCoupon == null)
+                AppButton(
+                  label: state.applyingCoupon ? '...' : 'Apply',
+                  fullWidth: false,
+                  onPressed: state.applyingCoupon
+                      ? null
+                      : () => cubit.applyCoupon(_couponCtrl.text),
+                )
+              else
+                OutlinedButton(
+                  onPressed: () {
+                    _couponCtrl.clear();
+                    cubit.removeCoupon();
+                  },
+                  child: const Text('Remove'),
                 ),
             ],
           ),
+          if (state.couponError != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              state.couponError!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ],
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          'Tip for Hotel (Optional)',
+          style: Theme.of(
+            context,
+          ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final amt in [0.0, 10.0, 20.0, 50.0, 100.0])
+              ChoiceChip(
+                label: Text(amt == 0 ? 'No Tip' : '₹${amt.toInt()}'),
+                selected: state.tipAmount == amt,
+                onSelected: (_) => cubit.setTipAmount(amt),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Container(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          decoration: BoxDecoration(
+            color: Colors.grey.shade50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          child: Column(
+            children: [
+              _CheckoutBillRow(
+                'Item Subtotal',
+                '₹${state.cartTotal.toStringAsFixed(2)}',
+              ),
+              if (state.couponDiscount > 0 && state.appliedCoupon != null)
+                _CheckoutBillRow(
+                  'Coupon (${state.appliedCoupon!.code})',
+                  '- ₹${state.couponDiscount.toStringAsFixed(2)}',
+                  color: AppColors.success,
+                ),
+              if (hotel.gstEnabled && gstAmt > 0) ...[
+                _CheckoutBillRow(
+                  'CGST (${(gstPct / 2).toStringAsFixed(1)}%)',
+                  '₹${(gstAmt / 2).toStringAsFixed(2)}',
+                ),
+                _CheckoutBillRow(
+                  'SGST (${(gstPct / 2).toStringAsFixed(1)}%)',
+                  '₹${(gstAmt / 2).toStringAsFixed(2)}',
+                ),
+              ],
+              if (hotel.platformFeeEnabled && platformFee > 0)
+                _CheckoutBillRow(
+                  'Platform Fee',
+                  '₹${platformFee.toStringAsFixed(2)}',
+                ),
+              if (state.tipAmount > 0)
+                _CheckoutBillRow(
+                  'Tip for Hotel',
+                  '₹${state.tipAmount.toStringAsFixed(2)}',
+                  color: AppColors.success,
+                ),
+              const Divider(height: 12),
+              _CheckoutBillRow(
+                'Grand Total',
+                '₹${grandTotal.toStringAsFixed(2)}',
+                bold: true,
+              ),
+            ],
+          ),
+        ),
+        if (validationError != null) ...[
           const SizedBox(height: AppSpacing.sm),
           Container(
-            padding: const EdgeInsets.all(AppSpacing.sm),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade200),
+              color: AppColors.error.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.error.withValues(alpha: 0.35),
+              ),
             ),
-            child: Column(
+            child: Row(
               children: [
-                _CheckoutBillRow(
-                  'Item Subtotal',
-                  '₹${state.cartTotal.toStringAsFixed(2)}',
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: AppColors.error,
+                  size: 18,
                 ),
-                if (state.couponDiscount > 0 && state.appliedCoupon != null)
-                  _CheckoutBillRow(
-                    'Coupon (${state.appliedCoupon!.code})',
-                    '- ₹${state.couponDiscount.toStringAsFixed(2)}',
-                    color: AppColors.success,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    validationError,
+                    style: const TextStyle(
+                      color: AppColors.error,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
                   ),
-                if (hotel.gstEnabled && gstAmt > 0) ...[
-                  _CheckoutBillRow(
-                    'CGST (${(gstPct / 2).toStringAsFixed(1)}%)',
-                    '₹${(gstAmt / 2).toStringAsFixed(2)}',
-                  ),
-                  _CheckoutBillRow(
-                    'SGST (${(gstPct / 2).toStringAsFixed(1)}%)',
-                    '₹${(gstAmt / 2).toStringAsFixed(2)}',
-                  ),
-                ],
-                if (hotel.platformFeeEnabled && platformFee > 0)
-                  _CheckoutBillRow(
-                    'Platform Fee',
-                    '₹${platformFee.toStringAsFixed(2)}',
-                  ),
-                if (state.tipAmount > 0)
-                  _CheckoutBillRow(
-                    'Tip for Hotel',
-                    '₹${state.tipAmount.toStringAsFixed(2)}',
-                    color: AppColors.success,
-                  ),
-                const Divider(height: 12),
-                _CheckoutBillRow(
-                  'Grand Total',
-                  '₹${grandTotal.toStringAsFixed(2)}',
-                  bold: true,
                 ),
               ],
             ),
           ),
-          if (validationError != null) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: AppColors.error.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.error_outline_rounded,
-                    color: AppColors.error,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
+        ],
+        const SizedBox(height: AppSpacing.md),
+        Builder(
+          builder: (context) {
+            final timing = hotel.evaluateLiveTiming();
+            final blockedClosed =
+                timing.hasHours && !timing.isOpen && !state.addingToActiveOrder;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (blockedClosed) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.error.withValues(alpha: 0.4),
+                      ),
+                    ),
                     child: Text(
-                      validationError,
+                      timing.message ??
+                          'Hotel is closed and not accepting new orders right now.',
                       style: const TextStyle(
                         color: AppColors.error,
                         fontWeight: FontWeight.w700,
@@ -2960,70 +3554,31 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                     ),
                   ),
                 ],
-              ),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.md),
-          Builder(
-            builder: (context) {
-              final timing = hotel.evaluateLiveTiming();
-              final blockedClosed =
-                  timing.hasHours &&
-                  !timing.isOpen &&
-                  !state.addingToActiveOrder;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (blockedClosed) ...[
-                    Container(
-                      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF2F2),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: AppColors.error.withValues(alpha: 0.4),
+                AppButton(
+                  label: blockedClosed
+                      ? 'Hotel Currently Closed'
+                      : state.submittingOrder
+                      ? 'Sending...'
+                      : state.addingToActiveOrder && state.activeOrder != null
+                      ? 'Add to Order #${state.activeOrder!.orderNumber}'
+                      : context.tr('place_order'),
+                  icon: blockedClosed
+                      ? Icons.lock_clock_rounded
+                      : Icons.check_circle_outline,
+                  onPressed: (state.submittingOrder || blockedClosed)
+                      ? null
+                      : () => _submitOrder(
+                          cubit,
+                          state,
+                          onOrderSubmitted: onOrderSubmitted,
+                          onValidationChanged: onValidationChanged,
                         ),
-                      ),
-                      child: Text(
-                        timing.message ??
-                            'Hotel is closed and not accepting new orders right now.',
-                        style: const TextStyle(
-                          color: AppColors.error,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                  AppButton(
-                    label: blockedClosed
-                        ? 'Hotel Currently Closed'
-                        : state.submittingOrder
-                        ? 'Sending...'
-                        : state.addingToActiveOrder && state.activeOrder != null
-                        ? 'Add to Order #${state.activeOrder!.orderNumber}'
-                        : context.tr('place_order'),
-                    icon: blockedClosed
-                        ? Icons.lock_clock_rounded
-                        : Icons.check_circle_outline,
-                    onPressed: (state.submittingOrder || blockedClosed)
-                        ? null
-                        : () => _submitOrder(
-                            cubit,
-                            state,
-                            onOrderSubmitted: onOrderSubmitted,
-                            onValidationChanged: onValidationChanged,
-                          ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
+                ),
+              ],
+            );
+          },
+        ),
+      ],
     );
     if (insideSheet) return body;
     return AppCard(borderColor: AppColors.primary, child: body);
@@ -3047,6 +3602,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
       backgroundColor: Colors.transparent,
       builder: (_) => _PastOrderDetailSheet(
         initialOrder: loaded,
+        hotel: hotel,
         hotelName: hotel.name,
         tableLabel: entry.tableLabel,
         onRateItem: (order, item, rating, review) => cubit.rateProductInOrder(
@@ -3119,15 +3675,62 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                   ],
                 ),
                 trailing: h.isPaid
-                    ? const Row(
+                    ? Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          AppStatusBadge(
+                          IconButton(
+                            tooltip: 'View Royal Bill',
+                            icon: const AppSvgIcon(
+                              assetPath: AppSvgAssets.view,
+                              size: 20,
+                            ),
+                            onPressed: () async {
+                              final loaded = await cubit.fetchOrderDetail(
+                                h.orderId,
+                                orderNumber: h.orderNumber,
+                              );
+                              if (loaded == null || !context.mounted) return;
+                              onBeforeOpenDetail?.call();
+                              await RoyalBillService.showBillDialog(
+                                context,
+                                hotel: BillHotelProfile.fromPublicHotelInfo(
+                                  hotel,
+                                ),
+                                order: BillOrderData.fromCustomerOrder(
+                                  loaded,
+                                  tableLabel: h.tableLabel,
+                                ),
+                              );
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'Download Royal Bill',
+                            icon: const AppSvgIcon(
+                              assetPath: AppSvgAssets.download,
+                              size: 20,
+                            ),
+                            onPressed: () async {
+                              final loaded = await cubit.fetchOrderDetail(
+                                h.orderId,
+                                orderNumber: h.orderNumber,
+                              );
+                              if (loaded == null || !context.mounted) return;
+                              await RoyalBillService.downloadBill(
+                                context,
+                                hotel: BillHotelProfile.fromPublicHotelInfo(
+                                  hotel,
+                                ),
+                                order: BillOrderData.fromCustomerOrder(
+                                  loaded,
+                                  tableLabel: h.tableLabel,
+                                ),
+                              );
+                            },
+                          ),
+                          const AppStatusBadge(
                             label: 'PAID',
                             tone: AppStatusTone.success,
                           ),
-                          SizedBox(width: 4),
-                          Icon(Icons.chevron_right_rounded),
                         ],
                       )
                     : AppButton(
@@ -3262,11 +3865,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
 }
 
 class _BannerPill extends StatelessWidget {
-  const _BannerPill({
-    required this.icon,
-    required this.label,
-    this.onTap,
-  });
+  const _BannerPill({required this.icon, required this.label, this.onTap});
 
   final IconData icon;
   final String label;
@@ -3360,6 +3959,7 @@ typedef _RateItemCallback =
 class _PastOrderDetailSheet extends StatefulWidget {
   const _PastOrderDetailSheet({
     required this.initialOrder,
+    required this.hotel,
     required this.hotelName,
     required this.tableLabel,
     required this.onRateItem,
@@ -3367,6 +3967,7 @@ class _PastOrderDetailSheet extends StatefulWidget {
   });
 
   final CustomerOrder initialOrder;
+  final PublicHotelInfo hotel;
   final String hotelName;
   final String tableLabel;
   final _RateItemCallback onRateItem;
@@ -3550,7 +4151,9 @@ class _PastOrderDetailSheetState extends State<_PastOrderDetailSheet> {
                         children: [
                           CircleAvatar(
                             radius: 22,
-                            backgroundColor: Colors.white.withValues(alpha: 0.2),
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.2,
+                            ),
                             backgroundImage:
                                 (_order.waiter!.photoUrl != null &&
                                     _order.waiter!.photoUrl!.isNotEmpty)
@@ -3654,6 +4257,43 @@ class _PastOrderDetailSheetState extends State<_PastOrderDetailSheet> {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
+                                  if (item.productNameLocal != null &&
+                                      item.productNameLocal!.trim().isNotEmpty)
+                                    Text(
+                                      item.productNameLocal!.trim(),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  if (item.specialInstructions != null &&
+                                      item.specialInstructions!
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                    const SizedBox(height: 3),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFFFBEB),
+                                        borderRadius: BorderRadius.circular(5),
+                                        border: Border.all(
+                                          color: const Color(0xFFFCD34D),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Note: ${item.specialInstructions!.trim()}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF92400E),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                   const SizedBox(height: 2),
                                   Text(
                                     '₹${item.lineTotal}',
@@ -3741,6 +4381,77 @@ class _PastOrderDetailSheetState extends State<_PastOrderDetailSheet> {
                       label: 'Pay Now • ₹${_order.totalAmount}',
                       icon: Icons.payments_outlined,
                       onPressed: widget.onPayNow,
+                    ),
+                  ],
+                  if (!_order.isCancelled && _order.isCompletedOrServed) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF6B1D2F),
+                              side: const BorderSide(
+                                color: Color(0xFFB45309),
+                                width: 1.3,
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () => RoyalBillService.showBillDialog(
+                              context,
+                              hotel: BillHotelProfile.fromPublicHotelInfo(
+                                widget.hotel,
+                              ),
+                              order: BillOrderData.fromCustomerOrder(
+                                _order,
+                                tableLabel: widget.tableLabel,
+                              ),
+                            ),
+                            icon: const AppSvgIcon(
+                              assetPath: AppSvgAssets.view,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              'View Bill',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF6B1D2F),
+                              foregroundColor: const Color(0xFFFEF3C7),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () => RoyalBillService.downloadBill(
+                              context,
+                              hotel: BillHotelProfile.fromPublicHotelInfo(
+                                widget.hotel,
+                              ),
+                              order: BillOrderData.fromCustomerOrder(
+                                _order,
+                                tableLabel: widget.tableLabel,
+                              ),
+                            ),
+                            icon: const AppSvgIcon(
+                              assetPath: AppSvgAssets.download,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              'Download Bill',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ],

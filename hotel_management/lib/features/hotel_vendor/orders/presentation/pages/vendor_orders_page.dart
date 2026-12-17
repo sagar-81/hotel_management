@@ -7,6 +7,7 @@ import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/kot_print_service.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
+import 'package:hotel_management/core/services/royal_bill_service.dart';
 import 'package:hotel_management/core/services/voice_alert_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
@@ -20,6 +21,7 @@ import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/core/utils/external_launcher.dart';
 import 'package:hotel_management/core/utils/input_validators.dart';
+import 'package:hotel_management/features/hotel_vendor/khata/presentation/pages/vendor_khata_page.dart';
 import 'package:hotel_management/features/hotel_vendor/kitchen_staff/data/models/kitchen_staff_member.dart';
 import 'package:hotel_management/features/hotel_vendor/kitchen_staff/presentation/widgets/kitchen_staff_section.dart';
 import 'package:hotel_management/features/hotel_vendor/waiters/data/models/waiter_member.dart';
@@ -54,8 +56,10 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   String? _error;
   List<Map<String, dynamic>> _orders = [];
   List<WaiterMember> _waiters = [];
+  BillHotelProfile? _hotelProfile;
   bool _hasKitchenLogin = false;
-  bool _onlyMyAssigned = false;
+  bool _waiterOnline = true;
+  bool _togglingWaiterOnline = false;
   String? _statusFilter;
   String _dateFilter = 'all';
   DateTime? _customDate;
@@ -120,7 +124,67 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       });
     });
     _loadWaiters();
+    _loadHotelProfile();
+    if (_isWaiter) _loadWaiterDutyStatus();
     _loadOrders(initial: true);
+  }
+
+  Future<void> _loadWaiterDutyStatus() async {
+    try {
+      final res = await _api.get<Map<String, dynamic>>('/vendor/staff/me');
+      final waiterMap =
+          res.data?['data']?['waiterProfile'] as Map<String, dynamic>?;
+      if (waiterMap != null && mounted) {
+        setState(() {
+          _waiterOnline = waiterMap['isOnline'] != false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleWaiterOnline(bool nextOnline) async {
+    if (_togglingWaiterOnline) return;
+    setState(() => _togglingWaiterOnline = true);
+    try {
+      await _api.patch<Map<String, dynamic>>(
+        '/vendor/staff/me',
+        data: {'isOnline': nextOnline},
+      );
+      if (!mounted) return;
+      setState(() => _waiterOnline = nextOnline);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor:
+              nextOnline ? AppColors.success : const Color(0xFFB45309),
+          content: Text(
+            nextOnline
+                ? 'You are now ONLINE — ready for new order assignments.'
+                : 'You are now OFFLINE — you will not be assigned new orders.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(formatErrorMessage(e))),
+      );
+    } finally {
+      if (mounted) setState(() => _togglingWaiterOnline = false);
+    }
+  }
+
+  Future<void> _loadHotelProfile() async {
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        ApiEndpoints.vendorProfile,
+      );
+      final data = res.data?['data'] as Map<String, dynamic>?;
+      if (data != null && mounted) {
+        setState(() {
+          _hotelProfile = BillHotelProfile.fromVendorJson(data);
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadWaiters() async {
@@ -638,72 +702,99 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
               mainAxisSize: MainAxisSize.min,
               children: _waiters.map((w) {
                 final selected = w.id == currentWaiterId;
+                final canAssign = w.isOnline && w.isActive;
                 final photo = w.resolvedPhotoUrl;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => Navigator.of(ctx).pop(w.id),
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: selected
-                              ? [const Color(0xFFE0ECFF), const Color(0xFFDBEAFE)]
-                              : [Colors.white, const Color(0xFFF8FAFC)],
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: selected
-                              ? AppColors.primary
-                              : Colors.grey.shade300,
-                          width: selected ? 2 : 1,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 22,
-                            backgroundColor: AppColors.primaryContainer,
-                            backgroundImage: photo.isNotEmpty
-                                ? NetworkImage(photo)
-                                : null,
-                            child: photo.isEmpty
-                                ? Text(
-                                    w.name.isNotEmpty
-                                        ? w.name[0].toUpperCase()
-                                        : 'W',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.primary,
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  w.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
+                  child: Opacity(
+                    opacity: canAssign ? 1.0 : 0.55,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: canAssign
+                          ? () => Navigator.of(ctx).pop(w.id)
+                          : () {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    '${w.name} is currently Offline and cannot be assigned an order.',
                                   ),
                                 ),
-                                Text(
-                                  w.phone,
-                                  style: Theme.of(ctx).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
+                              );
+                            },
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: selected
+                                ? [
+                                    const Color(0xFFE0ECFF),
+                                    const Color(0xFFDBEAFE),
+                                  ]
+                                : [Colors.white, const Color(0xFFF8FAFC)],
                           ),
-                          if (selected)
-                            const Icon(
-                              Icons.check_circle,
-                              color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: selected
+                                ? AppColors.primary
+                                : Colors.grey.shade300,
+                            width: selected ? 2 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 22,
+                              backgroundColor: AppColors.primaryContainer,
+                              backgroundImage: photo.isNotEmpty
+                                  ? NetworkImage(photo)
+                                  : null,
+                              child: photo.isEmpty
+                                  ? Text(
+                                      w.name.isNotEmpty
+                                          ? w.name[0].toUpperCase()
+                                          : 'W',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.primary,
+                                      ),
+                                    )
+                                  : null,
                             ),
-                        ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    w.name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    canAssign
+                                        ? w.phone
+                                        : '${w.phone} • Offline (Unavailable)',
+                                    style: Theme.of(ctx).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            AppStatusBadge(
+                              label: canAssign ? 'ONLINE' : 'OFFLINE',
+                              tone: canAssign
+                                  ? AppStatusTone.success
+                                  : AppStatusTone.warning,
+                            ),
+                            if (selected) ...[
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.check_circle,
+                                color: AppColors.primary,
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1136,13 +1227,27 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     if (starters.isNotEmpty) {
       buf.writeln('\n🥗 *STARTERS:*');
       for (final s in starters) {
-        buf.writeln('• ${s['quantity']} × ${s['productName']}');
+        final local = s['productNameLocal']?.toString().trim();
+        final note = s['specialInstructions']?.toString().trim();
+        final localSuffix =
+            (local != null && local.isNotEmpty) ? ' ($local)' : '';
+        buf.writeln('• ${s['quantity']} × ${s['productName']}$localSuffix');
+        if (note != null && note.isNotEmpty) {
+          buf.writeln('   📝 Note: $note');
+        }
       }
     }
     if (mains.isNotEmpty) {
       buf.writeln('\n🍛 *MAIN COURSE:*');
       for (final m in mains) {
-        buf.writeln('• ${m['quantity']} × ${m['productName']}');
+        final local = m['productNameLocal']?.toString().trim();
+        final note = m['specialInstructions']?.toString().trim();
+        final localSuffix =
+            (local != null && local.isNotEmpty) ? ' ($local)' : '';
+        buf.writeln('• ${m['quantity']} × ${m['productName']}$localSuffix');
+        if (note != null && note.isNotEmpty) {
+          buf.writeln('   📝 Note: $note');
+        }
       }
     }
     final notes = order['notes']?.toString().trim();
@@ -1150,6 +1255,843 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
       buf.writeln('\n📝 *Note:* $notes');
     }
     return buf.toString();
+  }
+
+  Future<void> _showQuickOrderDialog() async {
+    List<Map<String, dynamic>> tables = [];
+    final List<Map<String, dynamic>> products = [];
+    try {
+      final tableRes = await _api.get<Map<String, dynamic>>(
+        ApiEndpoints.vendorTablesQr,
+      );
+      tables = (tableRes.data?['data'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .where((t) => t['isActive'] != false)
+          .toList();
+
+      var page = 1;
+      var hasMore = true;
+      while (hasMore && page <= 10) {
+        final prodRes = await _api.get<Map<String, dynamic>>(
+          ApiEndpoints.vendorMenuProducts,
+          queryParameters: {'page': page, 'limit': 100},
+        );
+        final pageItems = (prodRes.data?['data'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .where((p) => p['isAvailable'] != false)
+            .toList();
+        products.addAll(pageItems);
+        final pagination =
+            prodRes.data?['pagination'] as Map<String, dynamic>? ?? const {};
+        final totalPages = (pagination['totalPages'] as num?)?.toInt() ?? 1;
+        hasMore = page < totalPages && pageItems.isNotEmpty;
+        page++;
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Quick Order load failed: ${formatErrorMessage(e)}')),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    if (products.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No available dishes found. Add products first.'),
+        ),
+      );
+      return;
+    }
+
+    bool isTakeaway = tables.isEmpty;
+    String? selectedTableId = tables.isNotEmpty ? tables.first['id']?.toString() : null;
+    String? selectedWaiterId;
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final orderNoteCtrl = TextEditingController();
+    final itemNoteCtrl = TextEditingController();
+    String search = '';
+    String selectedProductId = products.first['id'].toString();
+    String? selectedVariant;
+    final Set<String> selectedAddons = {};
+    int qty = 1;
+    final List<Map<String, dynamic>> quickCart = [];
+    String? err;
+    bool submitting = false;
+
+    List<Map<String, dynamic>> filterProds(String q) {
+      final clean = q.trim().toLowerCase();
+      if (clean.isEmpty) return products;
+      return products.where((p) {
+        final n = (p['name']?.toString() ?? '').toLowerCase();
+        final nl = (p['nameLocal']?.toString() ?? '').toLowerCase();
+        return n.contains(clean) || nl.contains(clean);
+      }).toList();
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final filtered = filterProds(search);
+          final effectiveId = filtered.any((p) => p['id'].toString() == selectedProductId)
+              ? selectedProductId
+              : (filtered.isNotEmpty ? filtered.first['id'].toString() : null);
+          final selectedProduct = effectiveId == null
+              ? null
+              : filtered.firstWhere((p) => p['id'].toString() == effectiveId);
+          final variants =
+              (selectedProduct?['variants'] as List<dynamic>? ?? [])
+                  .whereType<Map<String, dynamic>>()
+                  .toList();
+          final addons = (selectedProduct?['addons'] as List<dynamic>? ?? [])
+              .whereType<Map<String, dynamic>>()
+              .where((a) => a['isAvailable'] != false)
+              .toList();
+          final effectiveVariant = selectedVariant != null &&
+                  variants.any((v) => v['name']?.toString() == selectedVariant)
+              ? selectedVariant
+              : (variants.isNotEmpty
+                  ? (variants.firstWhere(
+                        (v) => v['isDefault'] == true,
+                        orElse: () => variants.first,
+                      )['name']?.toString())
+                  : null);
+
+          double cartEstimate = 0;
+          for (final c in quickCart) {
+            cartEstimate += (c['lineEstimate'] as double? ?? 0.0);
+          }
+
+          return AlertDialog(
+            title: const Text('Quick Table Order (No QR Needed)'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment<bool>(
+                          value: false,
+                          icon: Icon(Icons.table_restaurant_outlined, size: 17),
+                          label: Text('Table'),
+                        ),
+                        ButtonSegment<bool>(
+                          value: true,
+                          icon: Icon(Icons.takeout_dining_outlined, size: 17),
+                          label: Text('Takeaway'),
+                        ),
+                      ],
+                      selected: {isTakeaway},
+                      onSelectionChanged: submitting
+                          ? null
+                          : (s) => setDialogState(() => isTakeaway = s.first),
+                    ),
+                    if (!isTakeaway) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedTableId,
+                        decoration: const InputDecoration(
+                          labelText: 'Select Table *',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: tables
+                            .map(
+                              (t) => DropdownMenuItem<String>(
+                                value: t['id'].toString(),
+                                child: Text(
+                                  'Table ${t['tableNumber']} (${t['capacity'] ?? 4} seats)',
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: submitting
+                            ? null
+                            : (v) => setDialogState(() => selectedTableId = v),
+                      ),
+                    ],
+                    if (_isVendor && _waiters.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String?>(
+                        initialValue: selectedWaiterId,
+                        decoration: const InputDecoration(
+                          labelText: 'Assign Waiter (optional)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('No waiter selected'),
+                          ),
+                          ..._waiters.map(
+                            (w) => DropdownMenuItem<String?>(
+                              value: w.id,
+                              child: Text(
+                                '${w.name}${w.isOnline ? '' : ' (Offline)'}',
+                              ),
+                            ),
+                          ),
+                        ],
+                        onChanged: submitting
+                            ? null
+                            : (v) => setDialogState(() => selectedWaiterId = v),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppTextField(
+                            controller: nameCtrl,
+                            label: 'Guest Name (optional)',
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: AppTextField(
+                            controller: phoneCtrl,
+                            label: 'Phone (optional)',
+                            keyboardType: TextInputType.phone,
+                            inputFormatters: AppInputValidators.phoneFormatters,
+                            maxLength: 10,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 20),
+                    Text(
+                      'Add Dish to Order',
+                      style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      decoration: const InputDecoration(
+                        labelText: 'Search Dish (English / मराठी / हिंदी)',
+                        prefixIcon: Icon(Icons.search),
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      onChanged: (v) => setDialogState(() {
+                        search = v;
+                        selectedVariant = null;
+                        selectedAddons.clear();
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    if (filtered.isNotEmpty && selectedProduct != null) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: effectiveId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Dish *',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: filtered.map((p) {
+                          final n = p['name']?.toString() ?? 'Dish';
+                          final nl = p['nameLocal']?.toString().trim();
+                          final dual =
+                              (nl != null && nl.isNotEmpty) ? '$n / $nl' : n;
+                          return DropdownMenuItem<String>(
+                            value: p['id'].toString(),
+                            child: Text(
+                              _isWaiter ? dual : '$dual • ₹${p['price'] ?? 0}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: submitting
+                            ? null
+                            : (v) {
+                                if (v == null) return;
+                                setDialogState(() {
+                                  selectedProductId = v;
+                                  selectedVariant = null;
+                                  selectedAddons.clear();
+                                  qty = 1;
+                                });
+                              },
+                      ),
+                      if (variants.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: variants.map((v) {
+                            final vn = v['name']?.toString() ?? '';
+                            final delta =
+                                double.tryParse('${v['priceDelta'] ?? 0}') ?? 0;
+                            final base = double.tryParse(
+                                  '${selectedProduct['price'] ?? 0}',
+                                ) ??
+                                0;
+                            final vPrice = (base + delta).clamp(0, 999999);
+                            return ChoiceChip(
+                              label: Text(
+                                _isWaiter
+                                    ? vn
+                                    : '$vn (₹${vPrice.toStringAsFixed(0)})',
+                              ),
+                              selected: effectiveVariant == vn,
+                              onSelected: (_) =>
+                                  setDialogState(() => selectedVariant = vn),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                      if (addons.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: addons.map((a) {
+                            final an = a['name']?.toString() ?? '';
+                            final ap = a['price']?.toString() ?? '0';
+                            return FilterChip(
+                              label: Text(
+                                _isWaiter ? '+ $an' : '+ $an (₹$ap)',
+                              ),
+                              selected: selectedAddons.contains(an),
+                              onSelected: (sel) => setDialogState(() {
+                                if (sel) {
+                                  selectedAddons.add(an);
+                                } else {
+                                  selectedAddons.remove(an);
+                                }
+                              }),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: itemNoteCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Cooking Note (Jain, Extra Spicy, No Onion)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          'Jain (No Onion-Garlic)',
+                          'Extra Spicy',
+                          'Less Spicy',
+                        ].map((preset) {
+                          return ActionChip(
+                            label: Text(preset, style: const TextStyle(fontSize: 11)),
+                            onPressed: () =>
+                                setDialogState(() => itemNoteCtrl.text = preset),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: qty > 1
+                                ? () => setDialogState(() => qty--)
+                                : null,
+                            icon: const Icon(Icons.remove_circle_outline),
+                          ),
+                          Text(
+                            '$qty',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          IconButton(
+                            onPressed: () => setDialogState(() => qty++),
+                            icon: const Icon(Icons.add_circle_outline),
+                          ),
+                          const Spacer(),
+                          FilledButton.tonalIcon(
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Add Dish'),
+                            onPressed: () {
+                              final base = double.tryParse(
+                                    '${selectedProduct['price'] ?? 0}',
+                                  ) ??
+                                  0;
+                              final delta = effectiveVariant == null
+                                  ? 0.0
+                                  : double.tryParse(
+                                        '${variants.firstWhere((v) => v['name']?.toString() == effectiveVariant, orElse: () => const {})['priceDelta'] ?? 0}',
+                                      ) ??
+                                      0.0;
+                              double addonsSum = 0;
+                              for (final a in addons) {
+                                final an = a['name']?.toString() ?? '';
+                                if (selectedAddons.contains(an)) {
+                                  addonsSum +=
+                                      double.tryParse('${a['price'] ?? 0}') ??
+                                          0.0;
+                                }
+                              }
+                              final unitPrice =
+                                  (base + delta).clamp(0.0, 999999.0) +
+                                      addonsSum;
+                              final note = itemNoteCtrl.text.trim();
+                              setDialogState(() {
+                                quickCart.add({
+                                  'productId': selectedProduct['id'].toString(),
+                                  'productName':
+                                      selectedProduct['name']?.toString() ??
+                                          'Dish',
+                                  'productNameLocal':
+                                      selectedProduct['nameLocal']?.toString(),
+                                  'quantity': qty,
+                                  'variantName': effectiveVariant,
+                                  'addonNames': selectedAddons.toList(),
+                                  'cookingNote': note.isEmpty ? null : note,
+                                  'lineEstimate': unitPrice * qty,
+                                });
+                                qty = 1;
+                                selectedAddons.clear();
+                                itemNoteCtrl.clear();
+                                err = null;
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (quickCart.isNotEmpty) ...[
+                      const Divider(height: 18),
+                      Text(
+                        'Selected Items (${quickCart.length})',
+                        style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ...quickCart.asMap().entries.map((entry) {
+                        final idx = entry.key;
+                        final c = entry.value;
+                        final nl = c['productNameLocal']?.toString().trim();
+                        final cn = c['cookingNote']?.toString().trim();
+                        final vn = c['variantName']?.toString();
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            '${c['quantity']} × ${c['productName']}'
+                            '${vn != null ? ' ($vn)' : ''}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (nl != null && nl.isNotEmpty) Text(nl),
+                              if (cn != null && cn.isNotEmpty)
+                                Text(
+                                  'Note: $cn',
+                                  style: const TextStyle(
+                                    color: Color(0xFF92400E),
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!_isWaiter)
+                                Text(
+                                  '₹${(c['lineEstimate'] as double).toStringAsFixed(0)}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              IconButton(
+                                icon: const Icon(Icons.close, size: 18),
+                                onPressed: () => setDialogState(
+                                  () => quickCart.removeAt(idx),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      if (!_isWaiter)
+                        Text(
+                          'Estimated Subtotal: ₹${cartEstimate.toStringAsFixed(2)}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                    ],
+                    const SizedBox(height: 8),
+                    AppTextField(
+                      controller: orderNoteCtrl,
+                      label: 'Kitchen Order Note (optional)',
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        err!,
+                        style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                icon: const Icon(Icons.bolt_rounded, size: 18),
+                label: Text(submitting ? 'Placing...' : 'Place Quick Order'),
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        if (quickCart.isEmpty) {
+                          setDialogState(
+                            () => err = 'Add at least one dish first.',
+                          );
+                          return;
+                        }
+                        if (!isTakeaway &&
+                            (selectedTableId == null ||
+                                selectedTableId!.isEmpty)) {
+                          setDialogState(
+                            () => err = 'Please select a table or Takeaway.',
+                          );
+                          return;
+                        }
+                        setDialogState(() {
+                          submitting = true;
+                          err = null;
+                        });
+                        try {
+                          await _api.post<Map<String, dynamic>>(
+                            '${ApiEndpoints.vendorOrders}/quick',
+                            data: {
+                              if (!isTakeaway) 'tableId': selectedTableId,
+                              'isTakeaway': isTakeaway,
+                              if (_isVendor && selectedWaiterId != null)
+                                'waiterId': selectedWaiterId,
+                              if (nameCtrl.text.trim().isNotEmpty)
+                                'customerName': nameCtrl.text.trim(),
+                              if (phoneCtrl.text.trim().isNotEmpty)
+                                'customerPhone': phoneCtrl.text.trim(),
+                              if (orderNoteCtrl.text.trim().isNotEmpty)
+                                'notes': orderNoteCtrl.text.trim(),
+                              'items': quickCart
+                                  .map(
+                                    (c) => {
+                                      'productId': c['productId'],
+                                      'quantity': c['quantity'],
+                                      if (c['variantName'] != null)
+                                        'variantName': c['variantName'],
+                                      'addonNames': c['addonNames'],
+                                      if (c['cookingNote'] != null)
+                                        'cookingNote': c['cookingNote'],
+                                    },
+                                  )
+                                  .toList(),
+                            },
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          await _loadOrders(initial: false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Quick order sent to kitchen!'),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialogState(() {
+                              submitting = false;
+                              err = formatErrorMessage(e);
+                            });
+                          }
+                        }
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    orderNoteCtrl.dispose();
+    itemNoteCtrl.dispose();
+  }
+
+  Future<void> _showMergeBillDialog(Map<String, dynamic> targetOrder) async {
+    final targetId = targetOrder['id']?.toString() ?? '';
+    final candidates = _orders.where((o) {
+      final id = o['id']?.toString() ?? '';
+      final s = (o['status']?.toString() ?? '').toUpperCase();
+      return id.isNotEmpty &&
+          id != targetId &&
+          s != 'PAID' &&
+          s != 'CANCELLED' &&
+          s != 'REJECTED';
+    }).toList();
+
+    if (candidates.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No other open unpaid orders available to merge into this bill.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    String selectedSourceId = candidates.first['id'].toString();
+    String? err;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Merge Another Table into #${targetOrder['orderNumber'] ?? ''}'),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Combine all dishes from another unpaid table into this bill so the family pays one single receipt.',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedSourceId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Select Order / Table to Merge *',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: candidates.map((c) {
+                    final tbl = (c['table'] as Map<String, dynamic>?)?['tableNumber']
+                            ?.toString() ??
+                        (c['isTakeaway'] == true ? 'Takeaway' : '-');
+                    return DropdownMenuItem<String>(
+                      value: c['id'].toString(),
+                      child: Text(
+                        'Table $tbl • #${c['orderNumber'] ?? ''} • ₹${c['totalAmount'] ?? 0}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: saving
+                      ? null
+                      : (v) {
+                          if (v != null) {
+                            setDialogState(() => selectedSourceId = v);
+                          }
+                        },
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    err!,
+                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.merge_rounded, size: 18),
+              label: Text(saving ? 'Merging...' : 'Merge into Single Bill'),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        await _api.post<Map<String, dynamic>>(
+                          '${ApiEndpoints.vendorOrders}/$targetId/merge',
+                          data: {'sourceOrderId': selectedSourceId},
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        await _loadOrders(initial: false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Orders merged into one bill!'),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            err = formatErrorMessage(e);
+                          });
+                        }
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMarkKhataDialog(Map<String, dynamic> order) async {
+    final nameCtrl = TextEditingController(
+      text: order['customerName']?.toString() ?? '',
+    );
+    final phoneCtrl = TextEditingController(
+      text: order['customerPhone']?.toString() ?? '',
+    );
+    final noteCtrl = TextEditingController();
+    String? err;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Mark as Khata (Udhar) • #${order['orderNumber'] ?? ''}'),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Bill Amount: ₹${order['totalAmount'] ?? '0.00'} will be added to the customer’s Udhar / Khata ledger.',
+                    style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFFB45309),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: nameCtrl,
+                    label: 'Customer Name *',
+                    prefixIcon: Icons.person_outline,
+                  ),
+                  const SizedBox(height: 10),
+                  AppTextField(
+                    controller: phoneCtrl,
+                    label: '10-Digit Mobile Number *',
+                    prefixIcon: Icons.phone_outlined,
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: AppInputValidators.phoneFormatters,
+                    maxLength: 10,
+                  ),
+                  const SizedBox(height: 10),
+                  AppTextField(
+                    controller: noteCtrl,
+                    label: 'Note (optional)',
+                    hintText: 'e.g. Monthly account / Pay Friday',
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      err!,
+                      style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFB45309),
+              ),
+              icon: const Icon(Icons.menu_book_rounded, size: 18),
+              label: Text(saving ? 'Saving...' : 'Confirm Khata (Udhar)'),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final name = nameCtrl.text.trim();
+                      final phone = phoneCtrl.text.trim();
+                      if (name.length < 2) {
+                        setDialogState(
+                          () => err = 'Enter customer name (at least 2 chars).',
+                        );
+                        return;
+                      }
+                      if (phone.length < 10) {
+                        setDialogState(
+                          () => err = 'Enter valid 10-digit customer phone.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        await _api.post<Map<String, dynamic>>(
+                          '${ApiEndpoints.vendorOrders}/${order['id']}/khata',
+                          data: {
+                            'customerName': name,
+                            'customerPhone': phone,
+                            if (noteCtrl.text.trim().isNotEmpty)
+                              'note': noteCtrl.text.trim(),
+                          },
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        await _loadOrders(initial: false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Order #${order['orderNumber']} recorded in $name’s Khata!',
+                              ),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            err = formatErrorMessage(e);
+                          });
+                        }
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    noteCtrl.dispose();
   }
 
   Future<void> _sendBillToCustomerWhatsApp(Map<String, dynamic> order) async {
@@ -1467,7 +2409,63 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   icon: const Icon(Icons.volume_up_outlined),
                   label: Text(context.tr('test_ai_voice')),
                 ),
+                if (_isWaiter)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _waiterOnline
+                            ? Icons.wifi_tethering_rounded
+                            : Icons.portable_wifi_off_rounded,
+                        size: 18,
+                        color: _waiterOnline
+                            ? AppColors.success
+                            : AppColors.warning,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _waiterOnline ? 'Online (On Duty)' : 'Offline',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: _waiterOnline
+                              ? AppColors.success
+                              : const Color(0xFFB45309),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Switch.adaptive(
+                        value: _waiterOnline,
+                        onChanged: _togglingWaiterOnline
+                            ? null
+                            : _toggleWaiterOnline,
+                      ),
+                    ],
+                  ),
+                if (_isVendor || _isWaiter)
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF059669),
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: _showQuickOrderDialog,
+                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                    label: const Text('Quick Order'),
+                  ),
                 if (_isVendor) ...[
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => Scaffold(
+                            appBar: AppBar(title: const Text('Khata / Udhar Ledger')),
+                            body: const VendorKhataPage(),
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.menu_book_outlined),
+                    label: const Text('Khata Ledger'),
+                  ),
                   TextButton.icon(
                     onPressed: _showPrinterSetupDialog,
                     icon: const Icon(Icons.settings_ethernet_outlined),
@@ -1560,12 +2558,17 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                     _loadOrders(initial: true);
                   },
                 ),
-              if (_isWaiter && widget.currentUserId != null)
-                FilterChip(
-                  avatar: const Icon(Icons.person_pin_circle_outlined, size: 16),
-                  label: const Text('My Assigned Orders'),
-                  selected: _onlyMyAssigned,
-                  onSelected: (v) => setState(() => _onlyMyAssigned = v),
+              if (_isWaiter)
+                Chip(
+                  avatar: const Icon(
+                    Icons.person_pin_circle_outlined,
+                    size: 16,
+                    color: AppColors.primary,
+                  ),
+                  label: const Text(
+                    'My Assigned Orders Only',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
             ],
           ),
@@ -1599,7 +2602,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   }
 
   Widget _buildSectionedOrdersList() {
-    final visibleOrders = _onlyMyAssigned && widget.currentUserId != null
+    final visibleOrders = _isWaiter && widget.currentUserId != null
         ? _orders.where((o) {
             final w = o['waiter'] as Map<String, dynamic>?;
             return w?['userId']?.toString() == widget.currentUserId;
@@ -1767,6 +2770,14 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   ),
                   const SizedBox(width: AppSpacing.xs),
                 ],
+                if (o['isCredit'] == true ||
+                    o['paymentMethod'] == 'KHATA') ...[
+                  const AppStatusBadge(
+                    label: 'KHATA (UDHAR)',
+                    tone: AppStatusTone.warning,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                ],
                 AppStatusBadge(
                   label: isPaid ? 'PAID' : 'UNPAID',
                   tone: isPaid ? AppStatusTone.success : AppStatusTone.warning,
@@ -1792,8 +2803,11 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                 ],
                 Expanded(
                   child: Text(
-                    'Total: ₹${o['totalAmount'] ?? '0.00'}'
-                    '${o['customerName'] != null ? ' • ${o['customerName']} (${o['customerPhone'] ?? ''})' : ''}',
+                    _isWaiter
+                        ? '${o['customerName'] ?? 'Guest'}'
+                              '${o['customerPhone'] != null ? ' • ${o['customerPhone']}' : ''}'
+                        : 'Total: ₹${o['totalAmount'] ?? '0.00'}'
+                              '${o['customerName'] != null ? ' • ${o['customerName']} (${o['customerPhone'] ?? ''})' : ''}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
@@ -1803,7 +2817,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
               const SizedBox(height: 8),
               _buildAssignedWaiterRow(o['waiter'] as Map<String, dynamic>),
             ],
-            if (paymentSplit != null) ...[
+            if (!_isWaiter && paymentSplit != null) ...[
               const SizedBox(height: 6),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -1844,6 +2858,10 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                     final match =
                         RegExp(r'^(.*)\s\(([^)]+)\)$').firstMatch(rawName);
                     final dishName = match != null ? match.group(1)! : rawName;
+                    final dishLocal =
+                        item['productNameLocal']?.toString().trim();
+                    final cookingNote =
+                        item['specialInstructions']?.toString().trim();
                     final selectedVar =
                         item['selectedVariant'] as Map<String, dynamic>?;
                     final portionLabel =
@@ -1855,49 +2873,91 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 6,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  '$qty × $dishName',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 6,
+                                  children: [
+                                    Text(
+                                      '$qty × $dishName',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(fontWeight: FontWeight.w700),
+                                    ),
+                                    if (dishLocal != null &&
+                                        dishLocal.isNotEmpty)
+                                      Text(
+                                        '($dishLocal)',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: AppColors.textSecondary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    if (portionLabel != null &&
+                                        portionLabel.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: portionLabel
+                                                  .toLowerCase()
+                                                  .contains('half')
+                                              ? const Color(0xFFFFEDD5)
+                                              : const Color(0xFFDBEAFE),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          portionLabel.toUpperCase(),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: portionLabel
+                                                    .toLowerCase()
+                                                    .contains('half')
+                                                ? const Color(0xFFC2410C)
+                                                : const Color(0xFF1D4ED8),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                                if (portionLabel != null &&
-                                    portionLabel.isNotEmpty)
+                                if (cookingNote != null &&
+                                    cookingNote.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 6,
-                                      vertical: 1.5,
+                                      vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: portionLabel
-                                              .toLowerCase()
-                                              .contains('half')
-                                          ? const Color(0xFFFFEDD5)
-                                          : const Color(0xFFDBEAFE),
-                                      borderRadius: BorderRadius.circular(6),
+                                      color: const Color(0xFFFFFBEB),
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(
+                                        color: const Color(0xFFFCD34D),
+                                      ),
                                     ),
                                     child: Text(
-                                      portionLabel.toUpperCase(),
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                        color: portionLabel
-                                                .toLowerCase()
-                                                .contains('half')
-                                            ? const Color(0xFFC2410C)
-                                            : const Color(0xFF1D4ED8),
+                                      'Note: $cookingNote',
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF92400E),
                                       ),
                                     ),
                                   ),
+                                ],
                               ],
                             ),
                           ),
-                          if (lineTotal.toString().isNotEmpty)
+                          if (!_isWaiter && lineTotal.toString().isNotEmpty)
                             Text(
                               '₹$lineTotal',
                               style: Theme.of(context)
@@ -1917,7 +2977,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
               spacing: AppSpacing.xs,
               runSpacing: AppSpacing.xs,
               children: [
-                if (!_isKitchen &&
+                if (_isVendor &&
                     status != 'CANCELLED' &&
                     status != 'REJECTED')
                   AppButton(
@@ -1929,7 +2989,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                     fullWidth: false,
                     onPressed: () => _assignWaiterToOrder(o),
                   ),
-                if (!_isKitchen &&
+                if (_isVendor &&
                     !isPaid &&
                     !isTakeaway &&
                     status != 'CANCELLED' &&
@@ -1962,7 +3022,31 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   fullWidth: false,
                   onPressed: () => _sendOrderToKitchenWhatsApp(o),
                 ),
-                if (!_isKitchen)
+                if (_isVendor) ...[
+                  AppButton(
+                    label: 'View Bill',
+                    svgAsset: AppSvgAssets.view,
+                    variant: AppButtonVariant.secondary,
+                    fullWidth: false,
+                    onPressed: () => RoyalBillService.showBillDialog(
+                      context,
+                      hotel: _hotelProfile ??
+                          const BillHotelProfile(name: 'Hotel'),
+                      order: BillOrderData.fromVendorOrderJson(o),
+                    ),
+                  ),
+                  AppButton(
+                    label: 'Download Bill',
+                    svgAsset: AppSvgAssets.download,
+                    variant: AppButtonVariant.secondary,
+                    fullWidth: false,
+                    onPressed: () => RoyalBillService.downloadBill(
+                      context,
+                      hotel: _hotelProfile ??
+                          const BillHotelProfile(name: 'Hotel'),
+                      order: BillOrderData.fromVendorOrderJson(o),
+                    ),
+                  ),
                   AppButton(
                     label: 'WhatsApp Bill',
                     svgAsset: AppSvgAssets.whatsapp,
@@ -1970,10 +3054,11 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                     fullWidth: false,
                     onPressed: () => _sendBillToCustomerWhatsApp(o),
                   ),
-                if (!_isKitchen &&
+                ],
+                if (_isVendor &&
                     !isPaid &&
                     status != 'CANCELLED' &&
-                    status != 'REJECTED')
+                    status != 'REJECTED') ...[
                   AppButton(
                     label: 'Add Item to Bill',
                     svgAsset: AppSvgAssets.add,
@@ -1981,6 +3066,14 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                     fullWidth: false,
                     onPressed: () => _showAddItemToOrderDialog(o),
                   ),
+                  AppButton(
+                    label: 'Merge Bill',
+                    svgAsset: AppSvgAssets.transfer,
+                    variant: AppButtonVariant.secondary,
+                    fullWidth: false,
+                    onPressed: () => _showMergeBillDialog(o),
+                  ),
+                ],
                 if (nextStatus != null && canAdvanceStatus)
                   AppButton(
                     label: 'Mark $nextStatus',
@@ -2024,13 +3117,20 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                       ],
                     ),
                   ),
-                if (canSettlePayment) ...[
+                if (canSettlePayment && !_isWaiter) ...[
                   AppButton(
                     label: 'Split Bill & Pay',
                     svgAsset: AppSvgAssets.split,
                     variant: AppButtonVariant.secondary,
                     fullWidth: false,
                     onPressed: () => _splitAndPayDialog(o),
+                  ),
+                  AppButton(
+                    label: 'Mark Khata (Udhar)',
+                    icon: Icons.menu_book_rounded,
+                    variant: AppButtonVariant.secondary,
+                    fullWidth: false,
+                    onPressed: () => _showMarkKhataDialog(o),
                   ),
                   AppButton(
                     label: 'Mark Paid (UPI/Cash)',

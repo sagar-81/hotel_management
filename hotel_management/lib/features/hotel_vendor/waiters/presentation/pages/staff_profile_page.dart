@@ -31,6 +31,7 @@ class _StaffProfilePageState extends State<StaffProfilePage> {
 
   bool _loading = true;
   bool _uploading = false;
+  bool _togglingOnline = false;
   String? _error;
   Map<String, dynamic> _data = const {};
 
@@ -106,6 +107,37 @@ class _StaffProfilePageState extends State<StaffProfilePage> {
       ).showSnackBar(SnackBar(content: Text(formatErrorMessage(e))));
     } finally {
       if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _toggleOnline(bool nextOnline) async {
+    if (_togglingOnline) return;
+    setState(() => _togglingOnline = true);
+    try {
+      await _api.patch<Map<String, dynamic>>(
+        '/vendor/staff/me',
+        data: {'isOnline': nextOnline},
+      );
+      await _loadProfile();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor:
+              nextOnline ? AppColors.success : const Color(0xFFB45309),
+          content: Text(
+            nextOnline
+                ? 'Duty Status: ONLINE (Receiving orders)'
+                : 'Duty Status: OFFLINE (No orders will be assigned)',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(formatErrorMessage(e))));
+    } finally {
+      if (mounted) setState(() => _togglingOnline = false);
     }
   }
 
@@ -290,6 +322,33 @@ class _StaffProfilePageState extends State<StaffProfilePage> {
                 const SizedBox(height: AppSpacing.md),
 
                 if (waiterMap != null) ...[
+                  AppCard(
+                    child: SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      secondary: Icon(
+                        waiterMap['isOnline'] != false
+                            ? Icons.wifi_tethering_rounded
+                            : Icons.portable_wifi_off_rounded,
+                        color: waiterMap['isOnline'] != false
+                            ? AppColors.success
+                            : AppColors.warning,
+                      ),
+                      title: Text(
+                        waiterMap['isOnline'] != false
+                            ? 'Duty Status: ONLINE'
+                            : 'Duty Status: OFFLINE',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        waiterMap['isOnline'] != false
+                            ? 'You can receive assigned table orders.'
+                            : 'You will not receive new order assignments while offline.',
+                      ),
+                      value: waiterMap['isOnline'] != false,
+                      onChanged: _togglingOnline ? null : _toggleOnline,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
                   Row(
                     children: [
                       Expanded(
@@ -324,7 +383,7 @@ class _StaffProfilePageState extends State<StaffProfilePage> {
                           child: Column(
                             children: [
                               Text(
-                                '₹${statsMap['todaySales'] ?? '0.00'}',
+                                '${statsMap['todayCompletedOrders'] ?? 0}',
                                 style: textTheme.headlineSmall?.copyWith(
                                   color: AppColors.success,
                                   fontWeight: FontWeight.w900,
@@ -332,7 +391,7 @@ class _StaffProfilePageState extends State<StaffProfilePage> {
                               ),
                               const SizedBox(height: 4),
                               const Text(
-                                'Today Paid Served',
+                                'Completed Today',
                                 style: TextStyle(fontWeight: FontWeight.w700),
                               ),
                             ],
@@ -348,7 +407,7 @@ class _StaffProfilePageState extends State<StaffProfilePage> {
                           child: Column(
                             children: [
                               Text(
-                                '${statsMap['totalOrders'] ?? 0}',
+                                '${statsMap['completedOrders'] ?? statsMap['totalOrders'] ?? 0}',
                                 style: textTheme.headlineSmall?.copyWith(
                                   color: const Color(0xFF7C3AED),
                                   fontWeight: FontWeight.w900,
@@ -356,7 +415,7 @@ class _StaffProfilePageState extends State<StaffProfilePage> {
                               ),
                               const SizedBox(height: 4),
                               const Text(
-                                'All-Time Orders',
+                                'All Completed',
                                 style: TextStyle(fontWeight: FontWeight.w700),
                               ),
                             ],

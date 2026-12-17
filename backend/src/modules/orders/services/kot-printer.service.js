@@ -45,7 +45,11 @@ class KotPrinterService {
     if (starters.length > 0) {
       chunks.push(BOLD_ON, '[ STARTERS ]\n', BOLD_OFF);
       for (const s of starters) {
-        chunks.push(`${s.quantity} x ${s.productName}\n`);
+        const localPart = s.productNameLocal ? ` (${s.productNameLocal})` : '';
+        chunks.push(`${s.quantity} x ${s.productName}${localPart}\n`);
+        if (s.specialInstructions) {
+          chunks.push(`   * Note: ${s.specialInstructions}\n`);
+        }
       }
       chunks.push(`--------------------------------\n`);
     }
@@ -54,7 +58,11 @@ class KotPrinterService {
     if (mains.length > 0) {
       chunks.push(BOLD_ON, '[ LUNCH / MAIN COURSE ]\n', BOLD_OFF);
       for (const m of mains) {
-        chunks.push(`${m.quantity} x ${m.productName}\n`);
+        const localPart = m.productNameLocal ? ` (${m.productNameLocal})` : '';
+        chunks.push(`${m.quantity} x ${m.productName}${localPart}\n`);
+        if (m.specialInstructions) {
+          chunks.push(`   * Note: ${m.specialInstructions}\n`);
+        }
       }
       chunks.push(`--------------------------------\n`);
     }

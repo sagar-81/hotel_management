@@ -43,6 +43,12 @@ Waiter.init(
       defaultValue: true,
       field: 'is_active',
     },
+    isOnline: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+      field: 'is_online',
+    },
   },
   {
     sequelize,
