@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/security/auth_session_manager.dart';
 import 'package:hotel_management/core/security/auth_storage_service.dart';
@@ -31,12 +32,15 @@ class AuthInterceptor extends QueuedInterceptor {
     ApiEndpoints.refreshToken,
   };
 
+  bool _isPublicPath(String path) =>
+      _publicPaths.contains(path) || path.startsWith('/public/');
+
   @override
   Future<void> onRequest(
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    if (!_publicPaths.contains(options.path)) {
+    if (!_isPublicPath(options.path)) {
       final token = await _authStorage.getAccessToken();
       if (token != null && token.isNotEmpty) {
         options.headers['Authorization'] = 'Bearer $token';
@@ -51,7 +55,7 @@ class AuthInterceptor extends QueuedInterceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final statusCode = err.response?.statusCode;
-    final isAuthEndpoint = _publicPaths.contains(err.requestOptions.path);
+    final isAuthEndpoint = _isPublicPath(err.requestOptions.path);
     final alreadyRetried = err.requestOptions.extra['retried'] == true;
 
     if (statusCode == 401 && !isAuthEndpoint && !alreadyRetried) {
@@ -65,6 +69,9 @@ class AuthInterceptor extends QueuedInterceptor {
             final retryOptions = err.requestOptions
               ..headers['Authorization'] = 'Bearer $newToken'
               ..extra['retried'] = true;
+            if (kIsWeb && retryOptions.data == null) {
+              retryOptions.sendTimeout = null;
+            }
             final dio = Dio(BaseOptions(baseUrl: retryOptions.baseUrl));
             final response = await dio.fetch<dynamic>(retryOptions);
             return handler.resolve(response);

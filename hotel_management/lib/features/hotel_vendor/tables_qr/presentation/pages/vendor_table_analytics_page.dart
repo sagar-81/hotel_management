@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
+import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
@@ -13,10 +14,13 @@ import 'package:hotel_management/core/utils/file_downloader.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 
 class VendorTableAnalyticsPage extends StatefulWidget {
-  const VendorTableAnalyticsPage({super.key});
+  const VendorTableAnalyticsPage({this.isReadOnly = false, super.key});
+
+  final bool isReadOnly;
 
   @override
   State<VendorTableAnalyticsPage> createState() =>
@@ -32,6 +36,7 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
   String? _error;
   Map<String, dynamic>? _topTable;
   List<Map<String, dynamic>> _tables = const [];
+  List<Map<String, dynamic>> _waiters = const [];
   Map<String, dynamic>? _todaySummary;
 
   @override
@@ -59,6 +64,19 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
       final ordersRes = await _api.get<Map<String, dynamic>>(
         '${ApiEndpoints.vendorOrders}/today-summary',
       );
+      List<Map<String, dynamic>> waiters = const [];
+      if (!widget.isReadOnly) {
+        try {
+          final wRes = await _api.get<Map<String, dynamic>>(
+            ApiEndpoints.vendorWaiters,
+          );
+          final wList = wRes.data?['data'] as List<dynamic>? ?? [];
+          waiters = wList
+              .whereType<Map<String, dynamic>>()
+              .where((w) => w['isActive'] != false)
+              .toList();
+        } catch (_) {}
+      }
 
       final aData = analyticsRes.data?['data'] as Map<String, dynamic>? ?? {};
       final oData = ordersRes.data?['data'] as Map<String, dynamic>? ?? {};
@@ -69,6 +87,7 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
           _loading = false;
           _topTable = aData['topTable'] as Map<String, dynamic>?;
           _tables = rawTables.cast<Map<String, dynamic>>();
+          _waiters = waiters;
           _todaySummary = oData;
         });
       }
@@ -304,6 +323,12 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
       text: (table['capacity'] ?? 4).toString(),
     );
     bool isActive = table['isActive'] != false;
+    String? defaultWaiterId = table['defaultWaiterId']?.toString();
+    if (defaultWaiterId != null &&
+        defaultWaiterId.isNotEmpty &&
+        !_waiters.any((w) => w['id']?.toString() == defaultWaiterId)) {
+      defaultWaiterId = null;
+    }
     String? dialogError;
     bool saving = false;
 
@@ -332,6 +357,29 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
                   label: 'Seats Capacity *',
                   keyboardType: TextInputType.number,
                 ),
+                const SizedBox(height: AppSpacing.sm),
+                DropdownButtonFormField<String?>(
+                  initialValue: defaultWaiterId,
+                  decoration: const InputDecoration(
+                    labelText: 'Default Waiter (Auto-assigns on QR orders)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('None (Assign per order)'),
+                    ),
+                    ..._waiters.map(
+                      (w) => DropdownMenuItem<String?>(
+                        value: w['id']?.toString(),
+                        child: Text(w['name']?.toString() ?? 'Waiter'),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) => setDialogState(() => defaultWaiterId = v),
+                ),
+                const SizedBox(height: AppSpacing.xs),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Table Active'),
@@ -370,6 +418,7 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
                             'tableNumber': num,
                             'capacity': cap,
                             'isActive': isActive,
+                            'defaultWaiterId': defaultWaiterId,
                           },
                         );
                         if (ctx.mounted) Navigator.of(ctx).pop();
@@ -477,7 +526,7 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
             final hotelTitle =
                 qrData['hotelName']?.toString().trim().isNotEmpty == true
                     ? qrData['hotelName'].toString().trim()
-                    : 'HotelFlow Partner';
+                    : AppConstants.partnerFallbackName;
             final rawMatrixSvg = (qrData['qrSvg'] ?? '').toString();
             return AlertDialog(
               title: Text('Table $tableNumber — QR Poster'),
@@ -571,6 +620,46 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
                                 ),
                               ),
                               const SizedBox(height: 10),
+                              Container(
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: const Color(0xFFBFDBFE),
+                                  ),
+                                ),
+                                child: const Column(
+                                  children: [
+                                    Text(
+                                      'Scan using Camera or Google Lens',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Color(0xFF1E3A8A),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    SizedBox(height: 2),
+                                    Text(
+                                      'Camera / Google Lens ने स्कॅन करा',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Color(0xFF1D4ED8),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 8),
                               const Padding(
                                 padding: EdgeInsets.symmetric(horizontal: 10),
                                 child: Text(
@@ -635,44 +724,45 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
                 ),
               ),
               actions: [
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          final ok = await _promptPasswordAndRegenerate(
-                            tableId,
-                            tableNumber,
-                          );
-                          if (!ok) return;
-                          setDialogState(() => busy = true);
-                          try {
-                            final refreshed = await fetchQrAndSvg();
-                            if (ctx.mounted) {
-                              setDialogState(() {
-                                qrData = refreshed.$1;
-                                svgContent = refreshed.$2;
-                                busy = false;
-                              });
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'New QR generated for Table $tableNumber',
+                if (!widget.isReadOnly)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final ok = await _promptPasswordAndRegenerate(
+                              tableId,
+                              tableNumber,
+                            );
+                            if (!ok) return;
+                            setDialogState(() => busy = true);
+                            try {
+                              final refreshed = await fetchQrAndSvg();
+                              if (ctx.mounted) {
+                                setDialogState(() {
+                                  qrData = refreshed.$1;
+                                  svgContent = refreshed.$2;
+                                  busy = false;
+                                });
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'New QR generated for Table $tableNumber',
+                                    ),
                                   ),
-                                ),
-                              );
+                                );
+                              }
+                              await _load();
+                            } catch (e) {
+                              if (ctx.mounted) {
+                                setDialogState(() => busy = false);
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(content: Text(formatErrorMessage(e))),
+                                );
+                              }
                             }
-                            await _load();
-                          } catch (e) {
-                            if (ctx.mounted) {
-                              setDialogState(() => busy = false);
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                SnackBar(content: Text(formatErrorMessage(e))),
-                              );
-                            }
-                          }
-                        },
-                  child: Text(busy ? 'Refreshing...' : 'Regenerate QR'),
-                ),
+                          },
+                    child: Text(busy ? 'Refreshing...' : 'Regenerate QR'),
+                  ),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.download_outlined, size: 18),
                   label: const Text('Download QR'),
@@ -753,13 +843,15 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
                   await _load();
                 },
               ),
-              const SizedBox(width: AppSpacing.sm),
-              AppButton(
-                label: 'Increase Tables',
-                icon: Icons.add,
-                fullWidth: false,
-                onPressed: _showBulkAddTablesDialog,
-              ),
+              if (!widget.isReadOnly) ...[
+                const SizedBox(width: AppSpacing.sm),
+                AppButton(
+                  label: 'Increase Tables',
+                  icon: Icons.add,
+                  fullWidth: false,
+                  onPressed: _showBulkAddTablesDialog,
+                ),
+              ],
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -829,7 +921,7 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
                           crossAxisCount: crossAxisCount,
                           crossAxisSpacing: AppSpacing.md,
                           mainAxisSpacing: AppSpacing.md,
-                          mainAxisExtent: 292,
+                          mainAxisExtent: 314,
                         ),
                         itemBuilder: (ctx, i) {
                           final t = _tables[i];
@@ -840,8 +932,12 @@ class _VendorTableAnalyticsPageState extends State<VendorTableAnalyticsPage> {
                               t['tableId'] as String,
                               t['tableNumber'] as String,
                             ),
-                            onEdit: () => _showEditTableDialog(t),
-                            onDelete: () => _confirmDeleteTable(t),
+                            onEdit: widget.isReadOnly
+                                ? null
+                                : () => _showEditTableDialog(t),
+                            onDelete: widget.isReadOnly
+                                ? null
+                                : () => _confirmDeleteTable(t),
                           );
                         },
                       );
@@ -859,15 +955,15 @@ class _AnimatedTableCard extends StatefulWidget {
     required this.index,
     required this.table,
     required this.onOpenQr,
-    required this.onEdit,
-    required this.onDelete,
+    this.onEdit,
+    this.onDelete,
   });
 
   final int index;
   final Map<String, dynamic> table;
   final VoidCallback onOpenQr;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
 
   @override
   State<_AnimatedTableCard> createState() => _AnimatedTableCardState();
@@ -918,6 +1014,8 @@ class _AnimatedTableCardState extends State<_AnimatedTableCard>
     final seats = (t['capacity'] as num?)?.toInt() ?? 4;
     final capacity = seats.toString();
     final tableNumber = t['tableNumber']?.toString() ?? '-';
+    final defaultWaiter = t['defaultWaiter'] as Map<String, dynamic>?;
+    final waiterName = defaultWaiter?['name']?.toString().trim() ?? '';
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -1051,6 +1149,27 @@ class _AnimatedTableCardState extends State<_AnimatedTableCard>
                   context,
                 ).textTheme.bodySmall?.copyWith(color: Colors.grey.shade600),
               ),
+              if (waiterName.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Icon(Icons.room_service_outlined, size: 13, color: accent),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'Waiter: $waiterName',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const Spacer(),
               Row(
                 children: [
@@ -1065,25 +1184,32 @@ class _AnimatedTableCardState extends State<_AnimatedTableCard>
                         ),
                       ),
                       onPressed: widget.onOpenQr,
-                      icon: const Icon(Icons.qr_code_2, size: 18),
+                      icon: const AppSvgIcon(
+                        assetPath: AppSvgAssets.navQr,
+                        size: 20,
+                        withShadow: false,
+                      ),
                       label: const Text('QR'),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    tooltip: 'Edit Table',
-                    onPressed: widget.onEdit,
-                  ),
-                  IconButton(
-                    icon: Icon(
-                      Icons.delete_outline,
-                      size: 20,
-                      color: Theme.of(context).colorScheme.error,
+                  if (widget.onEdit != null) ...[
+                    const SizedBox(width: 4),
+                    AppSvgIconButton(
+                      assetPath: AppSvgAssets.edit,
+                      size: 28,
+                      tooltip: 'Edit Table',
+                      onPressed: widget.onEdit,
                     ),
-                    tooltip: 'Delete Table',
-                    onPressed: widget.onDelete,
-                  ),
+                  ],
+                  if (widget.onDelete != null) ...[
+                    const SizedBox(width: 2),
+                    AppSvgIconButton(
+                      assetPath: AppSvgAssets.delete,
+                      size: 28,
+                      tooltip: 'Delete Table',
+                      onPressed: widget.onDelete,
+                    ),
+                  ],
                 ],
               ),
             ],

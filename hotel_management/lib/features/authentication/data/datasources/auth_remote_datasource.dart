@@ -1,3 +1,4 @@
+import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
@@ -58,7 +59,9 @@ class ApiAuthRemoteDataSource implements AuthRemoteDataSource {
   }) async {
     final endpoint = switch (role) {
       UserRole.superAdmin => ApiEndpoints.adminLogin,
-      UserRole.hotelVendor => ApiEndpoints.vendorLogin,
+      UserRole.hotelVendor ||
+      UserRole.waiter ||
+      UserRole.kitchenStaff => ApiEndpoints.vendorLogin,
       UserRole.customer => ApiEndpoints.login,
     };
 
@@ -177,7 +180,7 @@ class MockAuthRemoteDataSource implements AuthRemoteDataSource {
           ? 'vendor_demo_01'
           : 'customer_demo_01',
       fullName: isAdmin
-          ? 'HotelFlow Super Admin'
+          ? '${AppConstants.appName} Super Admin'
           : isVendor
           ? 'Grand Azure Hotel Manager'
           : 'Alex Morgan',

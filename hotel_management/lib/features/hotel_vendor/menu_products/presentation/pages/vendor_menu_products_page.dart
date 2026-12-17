@@ -5,6 +5,7 @@ import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
+import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/media_url.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
@@ -12,6 +13,7 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/hotel_vendor/menu_products/presentation/pages/vendor_product_editor_page.dart';
 
@@ -255,8 +257,9 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 20),
+                            AppSvgIconButton(
+                              assetPath: AppSvgAssets.edit,
+                              size: 28,
                               tooltip: 'Rename Category',
                               onPressed: () async {
                                 final ctrl = TextEditingController(text: name);
@@ -293,12 +296,10 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                 }
                               },
                             ),
-                            IconButton(
-                              icon: Icon(
-                                Icons.delete_outline,
-                                size: 20,
-                                color: Theme.of(ctx).colorScheme.error,
-                              ),
+                            const SizedBox(width: 4),
+                            AppSvgIconButton(
+                              assetPath: AppSvgAssets.delete,
+                              size: 28,
                               tooltip: 'Delete Category',
                               onPressed: () async {
                                 try {
@@ -395,20 +396,22 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
             children: [
               AppButton(
                 label: 'Add Dish',
-                icon: Icons.add,
+                svgAsset: AppSvgAssets.add,
                 fullWidth: false,
                 onPressed: _showAddProductDialog,
               ),
               AppButton(
                 label: 'Add Category',
-                icon: Icons.category_outlined,
+                svgAsset: AppSvgAssets.navMenu,
                 variant: AppButtonVariant.secondary,
                 fullWidth: false,
                 onPressed: _showCreateCategoryDialog,
               ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.edit_note_outlined, size: 18),
-                label: const Text('Manage Categories'),
+              AppButton(
+                label: 'Manage Categories',
+                svgAsset: AppSvgAssets.edit,
+                variant: AppButtonVariant.secondary,
+                fullWidth: false,
                 onPressed: _showManageCategoriesDialog,
               ),
               ChoiceChip(
@@ -558,6 +561,35 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                                 : AppStatusTone.error,
                                           ),
                                         ),
+                                        if (p['isAvailable'] == false ||
+                                            p['isOutOfStock'] == true ||
+                                            (p['stockQuantity'] is num &&
+                                                (p['stockQuantity'] as num) <=
+                                                    0))
+                                          Positioned(
+                                            top: 8,
+                                            right: 8,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 3,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.error,
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: const Text(
+                                                'SOLD OUT',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
                                         if (images.length > 1)
                                           Positioned(
                                             right: 8,
@@ -641,51 +673,84 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                           const Spacer(),
                                           Row(
                                             children: [
-                                              IconButton(
-                                                icon: const Icon(
-                                                  Icons.edit_outlined,
-                                                  size: 20,
-                                                ),
+                                              AppSvgIconButton(
+                                                assetPath: AppSvgAssets.edit,
+                                                size: 26,
                                                 tooltip: 'Edit Dish',
                                                 onPressed: () =>
                                                     _openProductEditor(
                                                       product: p,
                                                     ),
                                               ),
-                                              IconButton(
-                                                icon: Icon(
-                                                  Icons.delete_outline,
-                                                  size: 20,
-                                                  color: Theme.of(
-                                                    context,
-                                                  ).colorScheme.error,
-                                                ),
+                                              const SizedBox(width: 2),
+                                              AppSvgIconButton(
+                                                assetPath: AppSvgAssets.delete,
+                                                size: 26,
                                                 tooltip: 'Delete Dish',
                                                 onPressed: () =>
                                                     _confirmDeleteProduct(p),
                                               ),
-                                              IconButton(
-                                                icon: const Icon(
-                                                  Icons.inventory_2_outlined,
-                                                  size: 20,
-                                                ),
+                                              const SizedBox(width: 2),
+                                              AppSvgIconButton(
+                                                assetPath: AppSvgAssets.stock,
+                                                size: 26,
                                                 tooltip: 'Update Daily Stock',
                                                 onPressed: () =>
                                                     _showUpdateStockDialog(p),
                                               ),
                                               const Spacer(),
-                                              Switch(
-                                                value:
-                                                    p['isAvailable'] != false,
-                                                onChanged: (val) async {
-                                                  await _api.patch<
-                                                    Map<String, dynamic>
-                                                  >(
-                                                    '${ApiEndpoints.vendorMenuProducts}/${p['id']}/availability',
-                                                    data: {'isAvailable': val},
-                                                  );
-                                                  await _loadData();
-                                                },
+                                              Flexible(
+                                                child: Text(
+                                                  (p['isAvailable'] != false &&
+                                                          p['isOutOfStock'] !=
+                                                              true)
+                                                      ? 'In Stock'
+                                                      : 'Sold Out',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color:
+                                                        (p['isAvailable'] !=
+                                                                false &&
+                                                            p['isOutOfStock'] !=
+                                                                true)
+                                                        ? AppColors.success
+                                                        : AppColors.error,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 2),
+                                              SizedBox(
+                                                height: 28,
+                                                width: 44,
+                                                child: FittedBox(
+                                                  fit: BoxFit.contain,
+                                                  child: Switch(
+                                                    materialTapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
+                                                    value:
+                                                        p['isAvailable'] !=
+                                                            false &&
+                                                        p['isOutOfStock'] !=
+                                                            true,
+                                                    onChanged: (val) async {
+                                                      await _api.patch<
+                                                        Map<String, dynamic>
+                                                      >(
+                                                        '${ApiEndpoints.vendorMenuProducts}/${p['id']}/availability',
+                                                        data: {
+                                                          'isAvailable': val,
+                                                          'isOutOfStock': !val,
+                                                        },
+                                                      );
+                                                      await _loadData();
+                                                    },
+                                                  ),
+                                                ),
                                               ),
                                             ],
                                           ),

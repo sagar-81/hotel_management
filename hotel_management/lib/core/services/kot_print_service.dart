@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/services/voice_alert_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
@@ -57,7 +58,7 @@ class KotPrintService {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '${kotData['hotelName'] ?? 'HotelFlow'} • ${tableNo != null ? 'Table $tableNo' : 'Takeaway'}',
+                  '${kotData['hotelName'] ?? AppConstants.appName} • ${tableNo != null ? 'Table $tableNo' : 'Takeaway'}',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 if (kotData['customerName'] != null)

@@ -7,6 +7,7 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/core/widgets/multi_image_picker_section.dart';
 import 'package:hotel_management/features/admin/data/models/admin_models.dart';
@@ -39,11 +40,14 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
     final nameCtrl = TextEditingController();
     final slugCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
     final ownerCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final vendorEmailCtrl = TextEditingController();
     final vendorPassCtrl = TextEditingController();
     final cubit = context.read<AdminDashboardCubit>();
+    List<String> logoImages = [];
+    List<String> bannerImages = [];
     List<String> selectedImages = [];
     String? dialogError;
     bool submitting = false;
@@ -103,10 +107,42 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                     maxLines: 2,
                   ),
                   const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: phoneCtrl,
+                    label: 'Hotel Contact Phone (10 digits)',
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: AppInputValidators.phoneFormatters,
+                    maxLength: 10,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  MultiImagePickerSection(
+                    images: logoImages,
+                    maxImages: 1,
+                    uploadEndpoint: '/admin/uploads/image',
+                    title: 'Hotel Logo',
+                    addButtonLabel: 'Upload Logo',
+                    previewWidth: 72,
+                    previewHeight: 72,
+                    onChanged: (next) =>
+                        setDialogState(() => logoImages = next),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  MultiImagePickerSection(
+                    images: bannerImages,
+                    maxImages: 1,
+                    uploadEndpoint: '/admin/uploads/image',
+                    title: 'Hotel Banner (Cover Photo)',
+                    addButtonLabel: 'Upload Banner',
+                    previewWidth: 164,
+                    previewHeight: 76,
+                    onChanged: (next) =>
+                        setDialogState(() => bannerImages = next),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
                   MultiImagePickerSection(
                     images: selectedImages,
                     uploadEndpoint: '/admin/uploads/image',
-                    title: 'Hotel Photos (2-5 recommended)',
+                    title: 'Hotel Gallery Photos (up to 5)',
                     onChanged: (next) =>
                         setDialogState(() => selectedImages = next),
                   ),
@@ -209,6 +245,11 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                         'name': name,
                         'slug': slug,
                         'address': address,
+                        if (phoneCtrl.text.trim().isNotEmpty)
+                          'phone': phoneCtrl.text.trim(),
+                        if (logoImages.isNotEmpty) 'logoUrl': logoImages.first,
+                        if (bannerImages.isNotEmpty)
+                          'coverImageUrl': bannerImages.first,
                         if (selectedImages.isNotEmpty) 'images': selectedImages,
                         'ownerName': owner,
                         'ownerEmail': ownerEmail,
@@ -245,6 +286,7 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
     nameCtrl.dispose();
     slugCtrl.dispose();
     addressCtrl.dispose();
+    phoneCtrl.dispose();
     ownerCtrl.dispose();
     emailCtrl.dispose();
     vendorEmailCtrl.dispose();
@@ -254,10 +296,20 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
   Future<void> _showEditHotelDialog(AdminHotelItem hotel) async {
     final nameCtrl = TextEditingController(text: hotel.name);
     final addressCtrl = TextEditingController(text: hotel.address ?? '');
+    final phoneCtrl = TextEditingController(text: hotel.phone ?? '');
     final ownerCtrl = TextEditingController(text: hotel.ownerName);
     final emailCtrl = TextEditingController(text: hotel.ownerEmail);
     final cityCtrl = TextEditingController(text: hotel.city ?? '');
+    final stateCtrl = TextEditingController(text: hotel.state ?? '');
     final cubit = context.read<AdminDashboardCubit>();
+    List<String> logoImages =
+        hotel.logoUrl != null && hotel.logoUrl!.isNotEmpty
+        ? [hotel.logoUrl!]
+        : [];
+    List<String> bannerImages =
+        hotel.coverImageUrl != null && hotel.coverImageUrl!.isNotEmpty
+        ? [hotel.coverImageUrl!]
+        : [];
     List<String> selectedImages = List<String>.from(hotel.images);
     String? dialogError;
     bool submitting = false;
@@ -299,10 +351,42 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                     maxLines: 2,
                   ),
                   const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    controller: phoneCtrl,
+                    label: 'Hotel Contact Phone (10 digits)',
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: AppInputValidators.phoneFormatters,
+                    maxLength: 10,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  MultiImagePickerSection(
+                    images: logoImages,
+                    maxImages: 1,
+                    uploadEndpoint: '/admin/uploads/image',
+                    title: 'Hotel Logo',
+                    addButtonLabel: 'Upload Logo',
+                    previewWidth: 72,
+                    previewHeight: 72,
+                    onChanged: (next) =>
+                        setDialogState(() => logoImages = next),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  MultiImagePickerSection(
+                    images: bannerImages,
+                    maxImages: 1,
+                    uploadEndpoint: '/admin/uploads/image',
+                    title: 'Hotel Banner (Cover Photo)',
+                    addButtonLabel: 'Upload Banner',
+                    previewWidth: 164,
+                    previewHeight: 76,
+                    onChanged: (next) =>
+                        setDialogState(() => bannerImages = next),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
                   MultiImagePickerSection(
                     images: selectedImages,
                     uploadEndpoint: '/admin/uploads/image',
-                    title: 'Hotel Photos (up to 5)',
+                    title: 'Hotel Gallery Photos (up to 5)',
                     onChanged: (next) =>
                         setDialogState(() => selectedImages = next),
                   ),
@@ -316,6 +400,8 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   AppTextField(controller: cityCtrl, label: 'City'),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(controller: stateCtrl, label: 'State'),
                 ],
               ),
             ),
@@ -350,11 +436,22 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                       final ok = await cubit.updateHotel(hotel.id, {
                         'name': nameCtrl.text.trim(),
                         'address': addressCtrl.text.trim(),
+                        'phone': phoneCtrl.text.trim().isEmpty
+                            ? null
+                            : phoneCtrl.text.trim(),
+                        'logoUrl': logoImages.isNotEmpty
+                            ? logoImages.first
+                            : null,
+                        'coverImageUrl': bannerImages.isNotEmpty
+                            ? bannerImages.first
+                            : null,
                         'images': selectedImages,
                         'ownerName': ownerCtrl.text.trim(),
                         'ownerEmail': emailCtrl.text.trim(),
                         if (cityCtrl.text.trim().isNotEmpty)
                           'city': cityCtrl.text.trim(),
+                        if (stateCtrl.text.trim().isNotEmpty)
+                          'state': stateCtrl.text.trim(),
                       });
                       if (!ctx.mounted) return;
                       if (ok) {
@@ -373,9 +470,12 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
       ),
     );
     nameCtrl.dispose();
+    addressCtrl.dispose();
+    phoneCtrl.dispose();
     ownerCtrl.dispose();
     emailCtrl.dispose();
     cityCtrl.dispose();
+    stateCtrl.dispose();
   }
 
   Future<void> _confirmDeleteHotel(AdminHotelItem hotel) async {
@@ -517,11 +617,9 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                     [email, if (phone.isNotEmpty) phone]
                                         .join(' • '),
                                   ),
-                                  trailing: IconButton(
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      color: Theme.of(ctx).colorScheme.error,
-                                    ),
+                                  trailing: AppSvgIconButton(
+                                    assetPath: AppSvgAssets.delete,
+                                    size: 28,
                                     tooltip: 'Delete User',
                                     onPressed: () async {
                                       final ok = await cubit.deleteUser(id);
@@ -656,9 +754,14 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                             itemBuilder: (context, index) {
                               final hotel = state.hotels[index];
                               final isSuspended = hotel.status == 'SUSPENDED';
-                              final coverImg = hotel.images.isNotEmpty
-                                  ? hotel.images.first
-                                  : hotel.coverImageUrl;
+                              final galleryCount = hotel.allGalleryPhotos.length;
+                              final coverImg =
+                                  (hotel.coverImageUrl != null &&
+                                      hotel.coverImageUrl!.isNotEmpty)
+                                  ? hotel.coverImageUrl
+                                  : (hotel.images.isNotEmpty
+                                        ? hotel.images.first
+                                        : null);
                               return AppCard(
                                 padding: EdgeInsets.zero,
                                 onTap: () {
@@ -720,7 +823,42 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                                 : AppStatusTone.warning,
                                           ),
                                         ),
-                                        if (hotel.images.length > 1)
+                                        if (hotel.logoUrl != null &&
+                                            hotel.logoUrl!.isNotEmpty)
+                                          Positioned(
+                                            bottom: 8,
+                                            left: 8,
+                                            child: Container(
+                                              width: 38,
+                                              height: 38,
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                                border: Border.all(
+                                                  color: Colors.white,
+                                                  width: 2,
+                                                ),
+                                                boxShadow: const [
+                                                  BoxShadow(
+                                                    color: Colors.black26,
+                                                    blurRadius: 6,
+                                                  ),
+                                                ],
+                                              ),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: Image.network(
+                                                hotel.logoUrl!,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, _, _) =>
+                                                    const Icon(
+                                                      Icons.hotel_rounded,
+                                                      size: 20,
+                                                    ),
+                                              ),
+                                            ),
+                                          ),
+                                        if (galleryCount > 1)
                                           Positioned(
                                             bottom: 8,
                                             right: 8,
@@ -736,7 +874,7 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                                     BorderRadius.circular(12),
                                               ),
                                               child: Text(
-                                                '+${hotel.images.length} photos',
+                                                '$galleryCount photos',
                                                 style: const TextStyle(
                                                   color: Colors.white,
                                                   fontSize: 11,
@@ -783,15 +921,17 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                               ),
                                             ],
                                             const Spacer(),
-                                            Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.end,
-                                              children: [
-                                                IconButton(
-                                                  icon: const Icon(
-                                                    Icons.open_in_new,
-                                                    size: 20,
-                                                  ),
+                                            Align(
+                                              alignment: Alignment.centerRight,
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.end,
+                                                  children: [
+                                                AppSvgIconButton(
+                                                  assetPath: AppSvgAssets.view,
+                                                  size: 28,
                                                   tooltip:
                                                       'Inspect Orders, Tables & QR',
                                                   onPressed: () {
@@ -805,25 +945,20 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                                     );
                                                   },
                                                 ),
-                                                IconButton(
-                                                  icon: const Icon(
-                                                    Icons.edit_outlined,
-                                                    size: 20,
-                                                  ),
+                                                const SizedBox(width: 4),
+                                                AppSvgIconButton(
+                                                  assetPath: AppSvgAssets.edit,
+                                                  size: 28,
                                                   tooltip: 'Edit Hotel',
                                                   onPressed: () =>
                                                       _showEditHotelDialog(
                                                         hotel,
                                                       ),
                                                 ),
-                                                IconButton(
-                                                  icon: Icon(
-                                                    Icons.delete_outline,
-                                                    size: 20,
-                                                    color: Theme.of(
-                                                      context,
-                                                    ).colorScheme.error,
-                                                  ),
+                                                const SizedBox(width: 4),
+                                                AppSvgIconButton(
+                                                  assetPath: AppSvgAssets.delete,
+                                                  size: 28,
                                                   tooltip: 'Delete Hotel & Users',
                                                   onPressed: () =>
                                                       _confirmDeleteHotel(
@@ -875,6 +1010,8 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                                   ],
                                                 ),
                                               ],
+                                            ),
+                                            ),
                                             ),
                                           ],
                                         ),

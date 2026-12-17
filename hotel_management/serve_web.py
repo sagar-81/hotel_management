@@ -7,7 +7,6 @@ instead of returning 404, and disables caching on bootstrap/entry files.
 
 import http.server
 import os
-import socketserver
 import sys
 from urllib.parse import unquote
 
@@ -29,6 +28,22 @@ NO_CACHE_FILES = {
 class SpaHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEB_DIR, **kwargs)
+
+    def setup(self):
+        super().setup()
+        self.request.settimeout(15)
+
+    def log_message(self, format, *args):
+        try:
+            super().log_message(format, *args)
+        except Exception:
+            pass
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            self.close_connection = True
 
     def end_headers(self):
         path = self.path.split("?", 1)[0]
@@ -55,9 +70,10 @@ class SpaHandler(http.server.SimpleHTTPRequestHandler):
         return super().send_head()
 
 
-class ThreadingTcpServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+class ThreadingTcpServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ abstract final class AppRoutes {
   static const String vendorNotifications = '/vendor/notifications';
   static const String vendorTableAnalytics = '/vendor/table-analytics';
   static const String vendorWaiters = '/vendor/waiters';
+  static const String vendorStaffProfile = '/vendor/staff-profile';
 
   // Super Admin routes
   static const String adminDashboard = '/admin/dashboard';
@@ -62,6 +63,8 @@ abstract final class AppRoutes {
     return switch (role) {
       UserRole.customer => customerHome,
       UserRole.hotelVendor => vendorDashboard,
+      UserRole.waiter => vendorOrders,
+      UserRole.kitchenStaff => vendorOrders,
       UserRole.superAdmin => adminDashboard,
     };
   }
@@ -147,7 +150,7 @@ abstract final class AppRouteGuard {
       return roleHome;
     }
 
-    if (AppRoutes.isVendorRoute(location) && userRole != UserRole.hotelVendor) {
+    if (AppRoutes.isVendorRoute(location) && !userRole.isHotelPortalRole) {
       return roleHome;
     }
 

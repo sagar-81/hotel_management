@@ -21,7 +21,9 @@ import 'package:hotel_management/features/hotel_vendor/settings/presentation/pag
 import 'package:hotel_management/features/hotel_vendor/support/presentation/pages/vendor_support_page.dart';
 import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pages/vendor_table_analytics_page.dart';
 import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pages/vendor_tables_qr_page.dart';
+import 'package:hotel_management/features/hotel_vendor/waiters/presentation/pages/staff_profile_page.dart';
 import 'package:hotel_management/features/hotel_vendor/waiters/presentation/pages/vendor_waiters_page.dart';
+import 'package:hotel_management/shared/enums/user_role.dart';
 
 /// Adaptive navigation shell for the Hotel Vendor portal with global live
 /// Socket.IO order sound/voice ring and live pending order badge on the drawer.
@@ -116,6 +118,12 @@ class VendorShell extends StatefulWidget {
       icon: Icons.badge_outlined,
       selectedIcon: Icons.badge,
     ),
+    ResponsiveNavDestination(
+      route: AppRoutes.vendorStaffProfile,
+      label: 'My Profile',
+      icon: Icons.account_circle_outlined,
+      selectedIcon: Icons.account_circle,
+    ),
   ];
 
   @override
@@ -127,6 +135,7 @@ class _VendorShellState extends State<VendorShell> {
   bool _soundArmed = true;
   StreamSubscription<Map<String, dynamic>>? _pendingSub;
   StreamSubscription<Map<String, dynamic>>? _orderCreatedSub;
+  StreamSubscription<Map<String, dynamic>>? _waiterCallSub;
 
   @override
   void initState() {
@@ -202,12 +211,54 @@ class _VendorShellState extends State<VendorShell> {
         ),
       );
     });
+
+    _waiterCallSub = RealtimeSocketService.tableCallWaiter.listen((
+      event,
+    ) async {
+      final eventHotelId = event['hotelId']?.toString();
+      if (widget.user.hotelId != null &&
+          eventHotelId != null &&
+          eventHotelId != widget.user.hotelId) {
+        return;
+      }
+      final tableNum = event['tableNumber']?.toString() ?? '-';
+      final label = event['label']?.toString() ?? 'Assistance Needed';
+      final speech =
+          event['voiceAnnouncement']?.toString() ??
+          'Attention! Table $tableNum requested $label.';
+      if (_soundArmed) {
+        await VoiceAlertService.announceNewOrder(speech);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 7),
+          backgroundColor: const Color(0xFFD97706),
+          content: Row(
+            children: [
+              const Icon(Icons.room_service_rounded, color: Colors.white),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Table $tableNum Alert: $label',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
   }
 
   @override
   void dispose() {
     _pendingSub?.cancel();
     _orderCreatedSub?.cancel();
+    _waiterCallSub?.cancel();
     super.dispose();
   }
 
@@ -219,11 +270,26 @@ class _VendorShellState extends State<VendorShell> {
   }
 
   List<ResponsiveNavDestination> get _destinationsWithBadges {
-    return VendorShell._baseDestinations.map((d) {
+    final role = widget.user.role;
+    final filtered = VendorShell._baseDestinations.where((d) {
+      if (role == UserRole.waiter) {
+        return d.route == AppRoutes.vendorOrders ||
+            d.route == AppRoutes.vendorTablesQr ||
+            d.route == AppRoutes.vendorNotifications ||
+            d.route == AppRoutes.vendorStaffProfile;
+      }
+      if (role == UserRole.kitchenStaff) {
+        return d.route == AppRoutes.vendorOrders ||
+            d.route == AppRoutes.vendorStaffProfile;
+      }
+      return d.route != AppRoutes.vendorStaffProfile;
+    });
+
+    return filtered.map((d) {
       if (d.route == AppRoutes.vendorOrders) {
         return ResponsiveNavDestination(
           route: d.route,
-          label: d.label,
+          label: role == UserRole.kitchenStaff ? 'Kitchen Queue' : d.label,
           icon: d.icon,
           selectedIcon: d.selectedIcon,
           svgAsset: d.svgAsset,
@@ -236,24 +302,49 @@ class _VendorShellState extends State<VendorShell> {
 
   @override
   Widget build(BuildContext context) {
-    final body = switch (widget.location) {
-      AppRoutes.vendorMenuProducts => const VendorMenuProductsPage(),
-      AppRoutes.vendorTablesQr => const VendorTablesQrPage(),
-      AppRoutes.vendorOrders => const VendorOrdersPage(),
-      AppRoutes.vendorPayments => const VendorPaymentsPage(),
-      AppRoutes.vendorReports => const VendorReportsPage(),
-      AppRoutes.vendorSettings => VendorSettingsPage(
-        user: widget.user,
-        onLogout: widget.onLogout,
-      ),
-      AppRoutes.vendorSupport => const VendorSupportPage(),
-      AppRoutes.vendorNotifications => const VendorNotificationsPage(),
-      AppRoutes.vendorTableAnalytics => const VendorTableAnalyticsPage(),
-      AppRoutes.vendorWaiters => const VendorWaitersPage(),
-      _ => VendorDashboardPage(
-        user: widget.user,
-        onNavigate: widget.onNavigate,
-      ),
+    final role = widget.user.role;
+    final Widget body;
+    if (role == UserRole.kitchenStaff) {
+      body = widget.location == AppRoutes.vendorStaffProfile
+          ? StaffProfilePage(user: widget.user)
+          : VendorOrdersPage(userRole: role, currentUserId: widget.user.id);
+    } else if (role == UserRole.waiter) {
+      body = switch (widget.location) {
+        AppRoutes.vendorTablesQr => const VendorTablesQrPage(isReadOnly: true),
+        AppRoutes.vendorNotifications => const VendorNotificationsPage(),
+        AppRoutes.vendorStaffProfile => StaffProfilePage(user: widget.user),
+        _ => VendorOrdersPage(userRole: role, currentUserId: widget.user.id),
+      };
+    } else {
+      body = switch (widget.location) {
+        AppRoutes.vendorMenuProducts => const VendorMenuProductsPage(),
+        AppRoutes.vendorTablesQr => const VendorTablesQrPage(),
+        AppRoutes.vendorOrders => VendorOrdersPage(
+          userRole: role,
+          currentUserId: widget.user.id,
+        ),
+        AppRoutes.vendorPayments => const VendorPaymentsPage(),
+        AppRoutes.vendorReports => const VendorReportsPage(),
+        AppRoutes.vendorSettings => VendorSettingsPage(
+          user: widget.user,
+          onLogout: widget.onLogout,
+        ),
+        AppRoutes.vendorSupport => const VendorSupportPage(),
+        AppRoutes.vendorNotifications => const VendorNotificationsPage(),
+        AppRoutes.vendorTableAnalytics => const VendorTableAnalyticsPage(),
+        AppRoutes.vendorWaiters => const VendorWaitersPage(),
+        AppRoutes.vendorStaffProfile => StaffProfilePage(user: widget.user),
+        _ => VendorDashboardPage(
+          user: widget.user,
+          onNavigate: widget.onNavigate,
+        ),
+      };
+    }
+
+    final portalLabel = switch (role) {
+      UserRole.waiter => 'Waiter Portal',
+      UserRole.kitchenStaff => 'Kitchen Display',
+      _ => 'Hotel Vendor',
     };
 
     return Listener(
@@ -269,7 +360,7 @@ class _VendorShellState extends State<VendorShell> {
         ],
         child: ResponsiveScaffold(
           title: _title,
-          portalLabel: 'Hotel Vendor',
+          portalLabel: portalLabel,
           userName: widget.user.hotelName ?? widget.user.fullName,
           userSubtitle: widget.user.email,
           destinations: _destinationsWithBadges,
@@ -277,23 +368,49 @@ class _VendorShellState extends State<VendorShell> {
           onSelectRoute: widget.onNavigate,
           onLogout: widget.onLogout,
           extraActions: [
-            IconButton(
-              tooltip: 'Test Order Bell Ring',
-              onPressed: () async {
-                setState(() => _soundArmed = true);
-                VoiceAlertService.voiceEnabled = true;
-                await VoiceAlertService.playTestBell();
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    duration: Duration(seconds: 2),
-                    content: Text('Order Bell Ring active & tested!'),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  backgroundColor: _soundArmed
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFFFFBEB),
+                  foregroundColor: _soundArmed
+                      ? const Color(0xFF047857)
+                      : const Color(0xFFB45309),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
                   ),
-                );
-              },
-              icon: const Icon(
-                Icons.notifications_active_rounded,
-                color: AppColors.primary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                onPressed: () async {
+                  setState(() => _soundArmed = true);
+                  VoiceAlertService.voiceEnabled = true;
+                  await VoiceAlertService.playTestBell();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      duration: Duration(seconds: 2),
+                      content: Text('Order Bell Ring active & tested!'),
+                    ),
+                  );
+                },
+                icon: Icon(
+                  _soundArmed
+                      ? Icons.notifications_active_rounded
+                      : Icons.volume_up_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  _soundArmed ? 'Bell Active' : 'Enable Sound',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
               ),
             ),
           ],

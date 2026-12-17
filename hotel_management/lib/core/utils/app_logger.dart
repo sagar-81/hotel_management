@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
+import 'package:hotel_management/core/constants/app_constants.dart';
 
 /// Centralized logger that suppresses verbose logs in release builds and
 /// never prints raw secrets or credentials.
@@ -9,12 +10,12 @@ class AppLogger {
 
   final bool enabled;
 
-  void info(String message, {String tag = 'HotelFlow'}) {
+  void info(String message, {String tag = AppConstants.appName}) {
     if (!enabled) return;
     developer.log(message, name: tag);
   }
 
-  void warning(String message, {String tag = 'HotelFlow'}) {
+  void warning(String message, {String tag = AppConstants.appName}) {
     if (!enabled) return;
     developer.log('WARN: $message', name: tag);
   }
@@ -23,7 +24,7 @@ class AppLogger {
     String message, {
     Object? error,
     StackTrace? stackTrace,
-    String tag = 'HotelFlow',
+    String tag = AppConstants.appName,
   }) {
     if (!enabled) return;
     developer.log(

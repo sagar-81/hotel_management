@@ -6,10 +6,11 @@ import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/input_validators.dart';
+import 'package:hotel_management/core/widgets/animated_logout_button.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
-import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/core/widgets/multi_image_picker_section.dart';
 import 'package:hotel_management/core/utils/external_launcher.dart';
@@ -43,9 +44,21 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
   final _gstPctCtrl = TextEditingController(text: '5.00');
   final _platformFeeCtrl = TextEditingController(text: '0.00');
   final _addressCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _stateCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  List<String> _logoImages = [];
+  List<String> _bannerImages = [];
   List<String> _hotelImages = [];
   bool _savingBilling = false;
   bool _savingHotelDetails = false;
+  bool _savingTimings = false;
+  bool _hoursEnabled = false;
+  TimeOfDay _openTime = const TimeOfDay(hour: 9, minute: 0);
+  TimeOfDay _closeTime = const TimeOfDay(hour: 21, minute: 0);
+  int _closingAlertMinutes = 30;
+  int _lastOrderCutoffMinutes = 15;
 
   // Hotel Coupons
   List<Map<String, dynamic>> _coupons = [];
@@ -62,6 +75,10 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
     _gstPctCtrl.dispose();
     _platformFeeCtrl.dispose();
     _addressCtrl.dispose();
+    _cityCtrl.dispose();
+    _stateCtrl.dispose();
+    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
     super.dispose();
   }
 
@@ -348,19 +365,43 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
   }
 
   Future<void> _saveHotelDetails() async {
+    final phone = _phoneCtrl.text.trim();
+    if (phone.isNotEmpty && !AppInputValidators.isValidPhone10(phone)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Contact phone must be a valid 10-digit mobile number.'),
+        ),
+      );
+      return;
+    }
+    final email = _emailCtrl.text.trim();
+    if (email.isNotEmpty && !AppInputValidators.isValidEmail(email)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a valid Contact Email.')),
+      );
+      return;
+    }
     setState(() => _savingHotelDetails = true);
     try {
       await _api.put<Map<String, dynamic>>(
         ApiEndpoints.vendorProfile,
         data: {
           'address': _addressCtrl.text.trim(),
+          'city': _cityCtrl.text.trim().isEmpty ? null : _cityCtrl.text.trim(),
+          'state':
+              _stateCtrl.text.trim().isEmpty ? null : _stateCtrl.text.trim(),
+          'phone': phone.isEmpty ? null : phone,
+          'email': email.isEmpty ? null : email,
+          'logoUrl': _logoImages.isNotEmpty ? _logoImages.first : null,
+          'coverImageUrl':
+              _bannerImages.isNotEmpty ? _bannerImages.first : null,
           'images': _hotelImages,
         },
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Hotel address & photos updated!'),
+          content: Text('Hotel branding, banner, gallery & address updated!'),
           backgroundColor: AppColors.success,
         ),
       );
@@ -381,32 +422,290 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Hotel Address & Photos',
+            'Hotel Branding, Banner & Address',
             style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
           Text(
-            'Shown to customers at the top of your QR menu (up to 5 photos).',
+            'Set your Hotel Logo, Banner Cover, up to 5 Gallery Photos, and contact details shown to customers.',
             style: textTheme.bodySmall,
           ),
-          const SizedBox(height: AppSpacing.sm),
-          AppTextField(
-            controller: _addressCtrl,
-            label: 'Hotel Address',
-            maxLines: 2,
+          const SizedBox(height: AppSpacing.md),
+          MultiImagePickerSection(
+            images: _logoImages,
+            maxImages: 1,
+            uploadEndpoint: '/vendor/uploads/image',
+            title: 'Hotel Logo',
+            addButtonLabel: 'Upload Logo',
+            previewWidth: 72,
+            previewHeight: 72,
+            onChanged: (next) => setState(() => _logoImages = next),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          MultiImagePickerSection(
+            images: _bannerImages,
+            maxImages: 1,
+            uploadEndpoint: '/vendor/uploads/image',
+            title: 'Hotel Banner (Cover Photo)',
+            addButtonLabel: 'Upload Banner',
+            previewWidth: 164,
+            previewHeight: 76,
+            onChanged: (next) => setState(() => _bannerImages = next),
           ),
           const SizedBox(height: AppSpacing.md),
           MultiImagePickerSection(
             images: _hotelImages,
             uploadEndpoint: '/vendor/uploads/image',
-            title: 'Hotel Photos (up to 5)',
+            title: 'Hotel Gallery Photos (up to 5)',
             onChanged: (next) => setState(() => _hotelImages = next),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          AppTextField(
+            controller: _addressCtrl,
+            label: 'Full Hotel Address',
+            prefixIcon: Icons.location_on_outlined,
+            maxLines: 2,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: AppTextField(
+                  controller: _cityCtrl,
+                  label: 'City',
+                  prefixIcon: Icons.location_city_outlined,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: AppTextField(
+                  controller: _stateCtrl,
+                  label: 'State',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: AppTextField(
+                  controller: _phoneCtrl,
+                  label: 'Hotel Phone (10 digits)',
+                  prefixIcon: Icons.phone_outlined,
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: AppInputValidators.phoneFormatters,
+                  maxLength: 10,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: AppTextField(
+                  controller: _emailCtrl,
+                  label: 'Hotel Contact Email',
+                  prefixIcon: Icons.email_outlined,
+                  keyboardType: TextInputType.emailAddress,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: AppSpacing.md),
           AppButton(
             label: _savingHotelDetails ? 'Saving...' : 'Save Hotel Details',
             icon: Icons.save_outlined,
             onPressed: _savingHotelDetails ? null : _saveHotelDetails,
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatTodApi(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  String _formatTodDisplay(TimeOfDay t) {
+    final h12 = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    final period = t.hour >= 12 ? 'PM' : 'AM';
+    return '$h12:${t.minute.toString().padLeft(2, '0')} $period';
+  }
+
+  TimeOfDay _subtractMinutes(TimeOfDay t, int mins) {
+    final total = ((t.hour * 60 + t.minute - mins) % 1440 + 1440) % 1440;
+    return TimeOfDay(hour: total ~/ 60, minute: total % 60);
+  }
+
+  Future<void> _saveHotelTimings() async {
+    setState(() => _savingTimings = true);
+    try {
+      await _api.put<Map<String, dynamic>>(
+        ApiEndpoints.vendorProfile,
+        data: {
+          'openTime': _hoursEnabled ? _formatTodApi(_openTime) : null,
+          'closeTime': _hoursEnabled ? _formatTodApi(_closeTime) : null,
+          'closingAlertMinutes': _closingAlertMinutes,
+          'lastOrderCutoffMinutes': _lastOrderCutoffMinutes,
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Hotel open/close timings & closing alert saved!'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingTimings = false);
+    }
+  }
+
+  Widget _buildHotelTimingsCard(TextTheme textTheme) {
+    final alertStart = _subtractMinutes(_closeTime, _closingAlertMinutes);
+    final cutoffStart = _subtractMinutes(_closeTime, _lastOrderCutoffMinutes);
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.access_time_rounded, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Open / Close Timings & Closing Alert',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Set hotel hours, warning alert before closing (default 30 min), and optional last-order cutoff popup.',
+            style: textTheme.bodySmall,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Enforce Hotel Open / Close Hours'),
+            subtitle: Text(
+              _hoursEnabled
+                  ? 'Customers see closing warnings and "Hotel Closed" popup outside hours'
+                  : '24/7 Open — no automatic closing popup',
+            ),
+            value: _hoursEnabled,
+            onChanged: (v) => setState(() => _hoursEnabled = v),
+          ),
+          if (_hoursEnabled) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.wb_sunny_outlined, size: 18),
+                    label: Text('Open: ${_formatTodDisplay(_openTime)}'),
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: _openTime,
+                      );
+                      if (picked != null) {
+                        setState(() => _openTime = picked);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.nightlight_outlined, size: 18),
+                    label: Text('Close: ${_formatTodDisplay(_closeTime)}'),
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: _closeTime,
+                      );
+                      if (picked != null) {
+                        setState(() => _closeTime = picked);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Closing Warning Alert (before close)',
+              style: textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final mins in [0, 15, 30, 45, 60])
+                  ChoiceChip(
+                    label: Text(mins == 0 ? 'Off' : '$mins min before'),
+                    selected: _closingAlertMinutes == mins,
+                    onSelected: (_) =>
+                        setState(() => _closingAlertMinutes = mins),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Show "Hotel Closed" & Stop Orders (before close)',
+              style: textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final mins in [0, 10, 15, 30])
+                  ChoiceChip(
+                    label: Text(mins == 0 ? 'At Close Time' : '$mins min before'),
+                    selected: _lastOrderCutoffMinutes == mins,
+                    onSelected: (_) =>
+                        setState(() => _lastOrderCutoffMinutes = mins),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: Text(
+                'Schedule Preview: Open ${_formatTodDisplay(_openTime)} – ${_formatTodDisplay(_closeTime)}'
+                '${_closingAlertMinutes > 0 ? ' • Warning alert from ${_formatTodDisplay(alertStart)}' : ''}'
+                '${_lastOrderCutoffMinutes > 0 ? ' • "Hotel Closed" popup from ${_formatTodDisplay(cutoffStart)}' : ''}.',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF1E3A8A),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          AppButton(
+            label: _savingTimings ? 'Saving...' : 'Save Timings & Alerts',
+            icon: Icons.schedule_rounded,
+            onPressed: _savingTimings ? null : _saveHotelTimings,
           ),
         ],
       ),
@@ -431,11 +730,20 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
           .map((e) => e.toString().trim())
           .where((e) => e.isNotEmpty)
           .toList();
-      if (imgs.isEmpty &&
-          data['coverImageUrl'] != null &&
-          data['coverImageUrl'].toString().trim().isNotEmpty) {
-        imgs.add(data['coverImageUrl'].toString().trim());
+      final logo = data['logoUrl']?.toString().trim() ?? '';
+      final banner = data['coverImageUrl']?.toString().trim() ?? '';
+      final openStr = data['openTime']?.toString().trim() ?? '';
+      final closeStr = data['closeTime']?.toString().trim() ?? '';
+      TimeOfDay? parseTod(String s) {
+        final m = RegExp(r'^([01]?\d|2[0-3]):([0-5]\d)$').firstMatch(s);
+        if (m == null) return null;
+        return TimeOfDay(
+          hour: int.parse(m.group(1)!),
+          minute: int.parse(m.group(2)!),
+        );
       }
+      final parsedOpen = parseTod(openStr);
+      final parsedClose = parseTod(closeStr);
       if (mounted) {
         setState(() {
           _subscriptionSummary =
@@ -444,7 +752,22 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               .cast<Map<String, dynamic>>();
           _platformContact = contactData;
           _addressCtrl.text = data['address']?.toString() ?? '';
+          _cityCtrl.text = data['city']?.toString() ?? '';
+          _stateCtrl.text = data['state']?.toString() ?? '';
+          _phoneCtrl.text =
+              (data['phone'] ?? data['ownerMobile'] ?? '').toString();
+          _emailCtrl.text =
+              (data['email'] ?? data['ownerEmail'] ?? '').toString();
+          _logoImages = logo.isNotEmpty ? [logo] : [];
+          _bannerImages = banner.isNotEmpty ? [banner] : [];
           _hotelImages = imgs;
+          _hoursEnabled = parsedOpen != null && parsedClose != null;
+          if (parsedOpen != null) _openTime = parsedOpen;
+          if (parsedClose != null) _closeTime = parsedClose;
+          _closingAlertMinutes =
+              (data['closingAlertMinutes'] as num?)?.toInt() ?? 30;
+          _lastOrderCutoffMinutes =
+              (data['lastOrderCutoffMinutes'] as num?)?.toInt() ?? 0;
           _loadingSub = false;
         });
       }
@@ -504,6 +827,8 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               const SizedBox(height: AppSpacing.md),
               _buildHotelGalleryCard(textTheme),
               const SizedBox(height: AppSpacing.md),
+              _buildHotelTimingsCard(textTheme),
+              const SizedBox(height: AppSpacing.md),
               _buildSubscriptionCard(textTheme),
               const SizedBox(height: AppSpacing.md),
               _buildBillingSettingsCard(textTheme),
@@ -514,21 +839,14 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               const SizedBox(height: AppSpacing.lg),
               AppButton(
                 label: 'Sign Out',
-                icon: Icons.logout,
+                svgAsset: AppSvgAssets.logout,
                 variant: AppButtonVariant.destructive,
-                onPressed: () async {
-                  final confirmed = await AppDialog.showConfirmation(
-                    context,
-                    title: 'Sign Out',
-                    message:
-                        'Are you sure you want to sign out of the Vendor Portal?',
-                    confirmLabel: 'Sign Out',
-                    isDestructive: true,
-                  );
-                  if (confirmed) {
-                    widget.onLogout();
-                  }
-                },
+                onPressed: () => showLogoutConfirmationDialog(
+                  context,
+                  portalLabel: widget.user.hotelName ?? 'Hotel Vendor',
+                  userName: widget.user.fullName,
+                  onLogout: widget.onLogout,
+                ),
               ),
             ],
           ),
@@ -886,17 +1204,16 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
                         await _loadBillingAndCoupons();
                       },
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 20),
+                    AppSvgIconButton(
+                      assetPath: AppSvgAssets.edit,
+                      size: 28,
                       tooltip: 'Edit Coupon',
                       onPressed: () => _showCouponDialog(coupon: c),
                     ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.delete_outline,
-                        size: 20,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                    const SizedBox(width: 4),
+                    AppSvgIconButton(
+                      assetPath: AppSvgAssets.delete,
+                      size: 28,
                       tooltip: 'Delete Coupon',
                       onPressed: () => _deleteCoupon(c),
                     ),

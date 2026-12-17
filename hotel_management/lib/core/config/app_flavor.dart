@@ -1,3 +1,4 @@
+import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/shared/enums/user_role.dart';
 
 /// Build-time application target flavor selected by the entrypoint file:
@@ -11,10 +12,10 @@ abstract final class AppFlavorConfig {
   static AppFlavor current = AppFlavor.all;
 
   static String get appTitle => switch (current) {
-    AppFlavor.customer => 'HotelFlow',
-    AppFlavor.vendor => 'HotelFlow Vendor',
-    AppFlavor.admin => 'HotelFlow Admin',
-    AppFlavor.all => 'HotelFlow',
+    AppFlavor.customer => AppConstants.appName,
+    AppFlavor.vendor => AppConstants.vendorPortalName,
+    AppFlavor.admin => AppConstants.adminPortalName,
+    AppFlavor.all => AppConstants.appName,
   };
 
   static UserRole get defaultRole => switch (current) {

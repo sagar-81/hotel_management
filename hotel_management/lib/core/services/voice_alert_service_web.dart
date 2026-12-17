@@ -68,7 +68,7 @@ Future<void> unlockPlatformAudio() async {
   _ensureAudioContext();
 }
 
-Future<void> playPlatformRingChime() async {
+Future<void> playPlatformRingChime({int repeats = 4}) async {
   try {
     final ctx = _ensureAudioContext();
     if (ctx != null) {
@@ -77,20 +77,24 @@ Future<void> playPlatformRingChime() async {
       }
       final now = ctx.currentTime;
       const notes = [880.0, 1174.66, 1318.51];
-      for (var i = 0; i < notes.length; i++) {
-        final start = now + (i * 0.14);
-        final stop = start + 0.42;
-        final osc = ctx.createOscillator();
-        final gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(notes[i], start);
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.exponentialRampToValueAtTime(0.42, start + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, stop);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(start);
-        osc.stop(stop);
+      const repeatGapSeconds = 0.72;
+      for (var r = 0; r < repeats; r++) {
+        final ringBase = now + (r * repeatGapSeconds);
+        for (var i = 0; i < notes.length; i++) {
+          final start = ringBase + (i * 0.13);
+          final stop = start + 0.36;
+          final osc = ctx.createOscillator();
+          final gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(notes[i], start);
+          gain.gain.setValueAtTime(0.001, start);
+          gain.gain.exponentialRampToValueAtTime(0.48, start + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, stop);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start);
+          osc.stop(stop);
+        }
       }
     }
   } catch (_) {}
@@ -101,9 +105,10 @@ Future<void> speakPlatformVoice(
   String message, {
   String lang = 'en-IN',
 }) async {
-  await playPlatformRingChime();
+  await playPlatformRingChime(repeats: 4);
   final synth = _speechSynthesis;
   if (synth == null || message.trim().isEmpty) return;
+  await Future<void>.delayed(const Duration(milliseconds: 2200));
   try {
     final api = _SpeechSynthesisExt(synth);
     // Do not call cancel() so simultaneous orders (Table 1, 2, 3) queue cleanly.

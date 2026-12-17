@@ -128,9 +128,12 @@ class AdminHotelItem extends Equatable {
     required this.currency,
     this.address,
     this.city,
+    this.state,
     this.country,
+    this.phone,
     this.ownerName,
     this.ownerEmail,
+    this.logoUrl,
     this.coverImageUrl,
     this.images = const [],
   });
@@ -143,18 +146,32 @@ class AdminHotelItem extends Equatable {
   final String currency;
   final String? address;
   final String? city;
+  final String? state;
   final String? country;
+  final String? phone;
   final String? ownerName;
   final String? ownerEmail;
+  final String? logoUrl;
   final String? coverImageUrl;
   final List<String> images;
 
+  List<String> get allGalleryPhotos {
+    final result = <String>[];
+    if (coverImageUrl != null && coverImageUrl!.trim().isNotEmpty) {
+      result.add(coverImageUrl!.trim());
+    }
+    for (final img in images) {
+      if (img.trim().isNotEmpty && !result.contains(img.trim())) {
+        result.add(img.trim());
+      }
+    }
+    return result;
+  }
+
   factory AdminHotelItem.fromJson(Map<String, dynamic> json) {
     final parsedImages = resolveMediaUrlList(json['images']);
+    final logo = resolveMediaUrl(json['logoUrl']?.toString());
     final cover = resolveMediaUrl(json['coverImageUrl']?.toString());
-    if (parsedImages.isEmpty && cover.isNotEmpty) {
-      parsedImages.add(cover);
-    }
     return AdminHotelItem(
       id: (json['id'] as String?) ?? '',
       hotelCode: (json['hotelCode'] as String?) ?? '',
@@ -164,16 +181,28 @@ class AdminHotelItem extends Equatable {
       currency: (json['currency'] as String?) ?? 'INR',
       address: json['address'] as String?,
       city: json['city'] as String?,
+      state: json['state'] as String?,
       country: json['country'] as String?,
+      phone: (json['phone'] ?? json['ownerMobile'])?.toString(),
       ownerName: json['ownerName'] as String?,
       ownerEmail: json['ownerEmail'] as String?,
+      logoUrl: logo.isNotEmpty ? logo : null,
       coverImageUrl: cover.isNotEmpty ? cover : null,
       images: parsedImages,
     );
   }
 
   @override
-  List<Object?> get props => [id, hotelCode, name, status, address, images];
+  List<Object?> get props => [
+    id,
+    hotelCode,
+    name,
+    status,
+    address,
+    logoUrl,
+    coverImageUrl,
+    images,
+  ];
 }
 
 class SubscriptionPlanItem extends Equatable {

@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 
 enum AppButtonVariant { primary, secondary, text, destructive }
 
-/// Reusable Material 3 button supporting loading states, icons, and variants.
+/// Reusable Material 3 button supporting loading states, icons, SVG icons, and variants.
 class AppButton extends StatelessWidget {
   const AppButton({
     required this.label,
@@ -14,6 +15,7 @@ class AppButton extends StatelessWidget {
     this.isLoading = false,
     this.fullWidth = true,
     this.icon,
+    this.svgAsset,
   });
 
   final String label;
@@ -22,6 +24,7 @@ class AppButton extends StatelessWidget {
   final bool isLoading;
   final bool fullWidth;
   final IconData? icon;
+  final String? svgAsset;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +33,7 @@ class AppButton extends StatelessWidget {
       label: label,
       isLoading: isLoading,
       icon: icon,
+      svgAsset: svgAsset,
       spinnerColor:
           variant == AppButtonVariant.primary ||
               variant == AppButtonVariant.destructive
@@ -93,12 +97,14 @@ class _ButtonContent extends StatelessWidget {
     required this.isLoading,
     required this.spinnerColor,
     this.icon,
+    this.svgAsset,
   });
 
   final String label;
   final bool isLoading;
   final Color spinnerColor;
   final IconData? icon;
+  final String? svgAsset;
 
   @override
   Widget build(BuildContext context) {
@@ -110,6 +116,18 @@ class _ButtonContent extends StatelessWidget {
           strokeWidth: 2.2,
           valueColor: AlwaysStoppedAnimation<Color>(spinnerColor),
         ),
+      );
+    }
+
+    if (svgAsset != null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AppSvgIcon(assetPath: svgAsset!, size: 20, withShadow: false),
+          const SizedBox(width: AppSpacing.xs),
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+        ],
       );
     }
 

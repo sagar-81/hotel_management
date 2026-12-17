@@ -42,6 +42,7 @@ class HotelMenuState extends Equatable {
     this.applyingCoupon = false,
     this.couponError,
     this.tipAmount = 0.0,
+    this.isTakeaway = false,
     this.addingToActiveOrder = false,
     this.submittingOrder = false,
     this.activeOrder,
@@ -77,6 +78,7 @@ class HotelMenuState extends Equatable {
   final bool applyingCoupon;
   final String? couponError;
   final double tipAmount;
+  final bool isTakeaway;
   final bool addingToActiveOrder;
   final bool submittingOrder;
   final CustomerOrder? activeOrder;
@@ -118,12 +120,15 @@ class HotelMenuState extends Equatable {
       if (dietaryFilter == 'NON_VEG' && p.isVeg) return false;
       if (q.isNotEmpty) {
         final nameMatch = p.name.toLowerCase().contains(q);
+        final localMatch = (p.nameLocal ?? '').toLowerCase().contains(q);
         final descMatch = (p.description ?? '').toLowerCase().contains(q);
         final rawIngs =
             (p.raw['ingredients'] as List<dynamic>? ?? const [])
                 .map((e) => e.toString().toLowerCase())
                 .join(' ');
-        if (!nameMatch && !descMatch && !rawIngs.contains(q)) return false;
+        if (!nameMatch && !localMatch && !descMatch && !rawIngs.contains(q)) {
+          return false;
+        }
       }
       return true;
     }).toList();
@@ -186,6 +191,7 @@ class HotelMenuState extends Equatable {
     String? couponError,
     bool clearCouponError = false,
     double? tipAmount,
+    bool? isTakeaway,
     bool? addingToActiveOrder,
     bool? submittingOrder,
     CustomerOrder? activeOrder,
@@ -223,6 +229,7 @@ class HotelMenuState extends Equatable {
       applyingCoupon: applyingCoupon ?? this.applyingCoupon,
       couponError: clearCouponError ? null : (couponError ?? this.couponError),
       tipAmount: tipAmount ?? this.tipAmount,
+      isTakeaway: isTakeaway ?? this.isTakeaway,
       addingToActiveOrder: addingToActiveOrder ?? this.addingToActiveOrder,
       submittingOrder: submittingOrder ?? this.submittingOrder,
       activeOrder: clearActiveOrder ? null : (activeOrder ?? this.activeOrder),
@@ -261,6 +268,7 @@ class HotelMenuState extends Equatable {
     applyingCoupon,
     couponError,
     tipAmount,
+    isTakeaway,
     addingToActiveOrder,
     submittingOrder,
     activeOrder,

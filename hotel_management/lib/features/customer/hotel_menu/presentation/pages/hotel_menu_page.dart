@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
 import 'package:hotel_management/core/localization/app_localizations.dart';
@@ -23,6 +24,7 @@ import 'package:hotel_management/features/authentication/presentation/bloc/auth_
 import 'package:hotel_management/features/customer/hotel_menu/data/models/hotel_menu_models.dart';
 import 'package:hotel_management/features/customer/hotel_menu/presentation/bloc/hotel_menu_cubit.dart';
 import 'package:hotel_management/features/customer/hotel_menu/presentation/bloc/hotel_menu_state.dart';
+import 'package:hotel_management/features/customer/hotel_menu/presentation/pages/hotel_detail_page.dart';
 import 'package:hotel_management/features/customer/hotel_menu/presentation/widgets/order_progress_card.dart';
 import 'package:hotel_management/features/customer/hotel_menu/presentation/widgets/product_detail_sheet.dart';
 
@@ -78,6 +80,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
   final _bannerPageCtrl = PageController();
   int _bannerIndex = 0;
   String? _checkoutValidationError;
+  String? _shownTimingPopupKey;
 
   @override
   void initState() {
@@ -255,6 +258,23 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     );
   }
 
+  void _openHotelDetail(
+    PublicHotelInfo hotel,
+    PublicTableInfo? table,
+    List<HotelFaqItem> faqs,
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => HotelDetailPage(
+          hotel: hotel,
+          table: table,
+          faqs: faqs,
+        ),
+      ),
+    );
+  }
+
   void _openProductDetail(MenuProduct product, HotelMenuState state) {
     final hotel = state.hotel;
     final cubit = context.read<HotelMenuCubit>();
@@ -265,11 +285,17 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           product: product.raw,
           currency: hotel?.currency ?? 'INR',
           initialQty: state.productQtyInCart(product.id),
-          onAddToCart: (qty, variantJson) {
+          onAddToCart: (qty, variantJson, addonJsons) {
             final variant = variantJson != null
                 ? ProductVariant.fromJson(variantJson)
                 : null;
-            cubit.addToCart(product, qty: qty, variant: variant);
+            final addons = addonJsons.map(ProductAddon.fromJson).toList();
+            cubit.addToCart(
+              product,
+              qty: qty,
+              variant: variant,
+              addons: addons,
+            );
           },
         ),
       ),
@@ -340,6 +366,8 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
       final note = Uri.encodeComponent('Order $orderNumber');
       final upiUrl =
           'upi://pay?pa=$upiId&pn=$payee&am=$totalAmount&cu=INR&tn=$note';
+      final cubit = context.read<HotelMenuCubit>();
+      final qrSvgFuture = cubit.fetchUpiQrSvg(upiUrl);
 
       await showDialog<void>(
         context: context,
@@ -347,36 +375,86 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           title: const Text('Pay via UPI (0% Fee)'),
           content: SizedBox(
             width: 340,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Pay ₹$totalAmount directly to ${hotel.name} via Google Pay / PhonePe / Paytm',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: () => launchExternalContact(
-                    ctx,
-                    uriString: upiUrl,
-                    displayValue: upiId,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Pay ₹$totalAmount directly to ${hotel.name} via Google Pay / PhonePe / Paytm',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(ctx).textTheme.bodySmall,
                   ),
-                  icon: const Icon(Icons.account_balance_wallet_outlined),
-                  label: const Text('Open UPI App to Pay'),
-                ),
-                const SizedBox(height: 12),
-                SelectableText(
-                  'UPI ID: $upiId',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Once paid, show confirmation to the hotel staff so they mark the order Paid.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  FutureBuilder<String?>(
+                    future: qrSvgFuture,
+                    builder: (_, snap) {
+                      if (snap.connectionState == ConnectionState.waiting) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: SizedBox(
+                            width: 28,
+                            height: 28,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        );
+                      }
+                      final svg = snap.data;
+                      if (svg == null || svg.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.primary.withValues(alpha: 0.25),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: SvgPicture.string(
+                              svg,
+                              width: 170,
+                              height: 170,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Scan QR using GPay / PhonePe / Paytm',
+                            style: Theme.of(ctx).textTheme.labelSmall?.copyWith(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                      );
+                    },
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => launchExternalContact(
+                      ctx,
+                      uriString: upiUrl,
+                      displayValue: upiId,
+                    ),
+                    icon: const Icon(Icons.account_balance_wallet_outlined),
+                    label: const Text('Open UPI App to Pay'),
+                  ),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    'UPI ID: $upiId',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Once paid, show confirmation to the hotel staff so they mark the order Paid.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -406,10 +484,96 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     );
   }
 
+  void _maybeShowTimingPopup(PublicHotelInfo hotel) {
+    final timing = hotel.evaluateLiveTiming();
+    if (!timing.hasHours) return;
+    if (timing.isOpen && !timing.isClosingSoon) return;
+
+    final popupKey = '${hotel.id}:${timing.status}';
+    if (_shownTimingPopupKey == popupKey) return;
+    _shownTimingPopupKey = popupKey;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final isClosed = !timing.isOpen;
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          icon: CircleAvatar(
+            radius: 28,
+            backgroundColor: (isClosed ? AppColors.error : const Color(0xFFF59E0B))
+                .withValues(alpha: 0.14),
+            child: Icon(
+              isClosed
+                  ? Icons.store_mall_directory_outlined
+                  : Icons.access_time_filled_rounded,
+              color: isClosed ? AppColors.error : const Color(0xFFD97706),
+              size: 30,
+            ),
+          ),
+          title: Text(
+            isClosed ? 'Hotel is Closed' : 'Closing Soon!',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                timing.message ??
+                    (isClosed
+                        ? 'This hotel is currently closed for new orders.'
+                        : 'Hotel will close soon.'),
+                textAlign: TextAlign.center,
+              ),
+              if (timing.openTimeLabel != null &&
+                  timing.closeTimeLabel != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    'Hours: ${timing.openTimeLabel} – ${timing.closeTimeLabel}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor:
+                    isClosed ? AppColors.error : const Color(0xFFD97706),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(isClosed ? 'View Menu Only' : 'Got It'),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocConsumer<HotelMenuCubit, HotelMenuState>(
-      listenWhen: (prev, curr) => prev.snackId != curr.snackId,
+      listenWhen: (prev, curr) =>
+          prev.snackId != curr.snackId ||
+          prev.hotel != curr.hotel ||
+          prev.isLoading != curr.isLoading,
       listener: (context, state) {
         if (state.snackMessage != null && state.snackMessage!.isNotEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -420,6 +584,9 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                   : AppColors.success,
             ),
           );
+        }
+        if (!state.isLoading && state.hotel != null) {
+          _maybeShowTimingPopup(state.hotel!);
         }
       },
       builder: (context, state) {
@@ -479,11 +646,33 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
               tooltip: 'Back to Scanner',
               onPressed: () => widget.onNavigate(AppRoutes.login),
             ),
-            title: Text(
-              state.hotel?.name ?? 'Hotel Menu',
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
+            title: InkWell(
+              onTap: state.hotel == null
+                  ? null
+                  : () => _openHotelDetail(
+                      state.hotel!,
+                      state.table,
+                      state.faqs,
+                    ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      state.hotel?.name ?? 'Hotel Menu',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (state.hotel != null)
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      color: Colors.white70,
+                      size: 18,
+                    ),
+                ],
               ),
             ),
             actions: const [
@@ -548,6 +737,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
             context: context,
             hotel: hotel,
             table: state.table,
+            faqs: state.faqs,
             gallery: gallery,
             bannerHeight: bannerHeight,
             starterCount: starters.length,
@@ -561,6 +751,71 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Builder(
+                      builder: (context) {
+                        final timing = hotel.evaluateLiveTiming();
+                        if (!timing.hasHours) return const SizedBox.shrink();
+                        final isClosed = !timing.isOpen;
+                        final isSoon = timing.isClosingSoon;
+                        final bgColor = isClosed
+                            ? const Color(0xFFFEF2F2)
+                            : isSoon
+                            ? const Color(0xFFFFFBEB)
+                            : const Color(0xFFECFDF5);
+                        final borderColor = isClosed
+                            ? AppColors.error.withValues(alpha: 0.4)
+                            : isSoon
+                            ? const Color(0xFFF59E0B).withValues(alpha: 0.45)
+                            : const Color(0xFF10B981).withValues(alpha: 0.35);
+                        final textColor = isClosed
+                            ? AppColors.error
+                            : isSoon
+                            ? const Color(0xFFB45309)
+                            : const Color(0xFF047857);
+                        final text = (isClosed || isSoon)
+                            ? (timing.message ??
+                                  'Hours: ${timing.openTimeLabel} – ${timing.closeTimeLabel}')
+                            : 'Open Now • ${timing.openTimeLabel} – ${timing.closeTimeLabel}';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: bgColor,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: borderColor),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isClosed
+                                      ? Icons.lock_clock_rounded
+                                      : isSoon
+                                      ? Icons.warning_amber_rounded
+                                      : Icons.schedule_rounded,
+                                  size: 18,
+                                  color: textColor,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    text,
+                                    style: TextStyle(
+                                      color: textColor,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     if (state.activeOrder != null) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Wrap(
@@ -726,12 +981,16 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     required BuildContext context,
     required PublicHotelInfo hotel,
     required PublicTableInfo? table,
+    required List<HotelFaqItem> faqs,
     required List<String> gallery,
     required double bannerHeight,
     required int starterCount,
     required int mainCount,
   }) {
     final phone = hotel.effectivePhone;
+    final displayAddress = hotel.fullFormattedAddress.isNotEmpty
+        ? hotel.fullFormattedAddress
+        : (hotel.address ?? '');
     return ClipRRect(
       borderRadius: const BorderRadius.only(
         bottomLeft: Radius.circular(36),
@@ -748,19 +1007,22 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                 controller: _bannerPageCtrl,
                 itemCount: gallery.length,
                 onPageChanged: (idx) => setState(() => _bannerIndex = idx),
-                itemBuilder: (_, idx) => Image.network(
-                  gallery[idx],
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color(0xFF0F172A),
-                          Color(0xFF1E3A8A),
-                          Color(0xFF2447FF),
-                        ],
+                itemBuilder: (_, idx) => GestureDetector(
+                  onTap: () => _openHotelDetail(hotel, table, faqs),
+                  child: Image.network(
+                    gallery[idx],
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0xFF0F172A),
+                            Color(0xFF1E3A8A),
+                            Color(0xFF2447FF),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -850,82 +1112,97 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x240F172A),
-                                  blurRadius: 12,
-                                  offset: Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child:
-                                hotel.logoUrl != null &&
-                                    hotel.logoUrl!.isNotEmpty
-                                ? Image.network(
-                                    hotel.logoUrl!,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) => const Center(
-                                      child: AppBrandIcon(size: 44),
-                                    ),
-                                  )
-                                : const Center(child: AppBrandIcon(size: 44)),
-                          ),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  hotel.name,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall
-                                      ?.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
+                      InkWell(
+                        onTap: () => _openHotelDetail(hotel, table, faqs),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 64,
+                              height: 64,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(18),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x240F172A),
+                                    blurRadius: 12,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child:
+                                  hotel.logoUrl != null &&
+                                      hotel.logoUrl!.isNotEmpty
+                                  ? Image.network(
+                                      hotel.logoUrl!,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => const Center(
+                                        child: AppBrandIcon(size: 44),
                                       ),
-                                ),
-                                if (hotel.address != null &&
-                                    hotel.address!.isNotEmpty)
-                                  Text(
-                                    hotel.address!,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                if (hotel.ownerName != null &&
-                                    hotel.ownerName!.isNotEmpty)
-                                  Text(
-                                    'Owner: ${hotel.ownerName}',
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                if (phone != null && phone.isNotEmpty)
-                                  Text(
-                                    'Contact: $phone',
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                              ],
+                                    )
+                                  : const Center(child: AppBrandIcon(size: 44)),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          hotel.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .headlineSmall
+                                              ?.copyWith(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ),
+                                      const Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: Colors.white70,
+                                      ),
+                                    ],
+                                  ),
+                                  if (displayAddress.isNotEmpty)
+                                    Text(
+                                      displayAddress,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  if (hotel.ownerName != null &&
+                                      hotel.ownerName!.isNotEmpty)
+                                    Text(
+                                      'Owner: ${hotel.ownerName}',
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  if (phone != null && phone.isNotEmpty)
+                                    Text(
+                                      'Contact: $phone',
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Wrap(
@@ -943,8 +1220,18 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                                 '$starterCount ${context.tr('starter')} • $mainCount ${context.tr('lunch_main')}',
                           ),
                           _BannerPill(
-                            icon: Icons.verified_outlined,
-                            label: context.tr('no_login_needed'),
+                            icon: Icons.info_outline_rounded,
+                            label: 'Hotel Photos & Details',
+                            onTap: () => _openHotelDetail(hotel, table, faqs),
+                          ),
+                          _BannerPill(
+                            icon: Icons.notifications_active_outlined,
+                            label: 'Call Waiter / Bill',
+                            onTap: () => _showCallWaiterSheet(
+                              context,
+                              context.read<HotelMenuCubit>(),
+                              table?.tableNumber ?? widget.qrData?.tableId ?? '-',
+                            ),
                           ),
                         ],
                       ),
@@ -973,6 +1260,131 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCallWaiterSheet(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    String tableNumber,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.notifications_active_rounded,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Need Assistance at Table $tableNumber?',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            for (final item in const [
+              (
+                'WAITER',
+                'Call Waiter',
+                'Send a waiter to your table',
+                Icons.person_pin_circle_outlined,
+                Color(0xFF2563EB),
+              ),
+              (
+                'WATER',
+                'Bring Drinking Water',
+                'Request water / glasses',
+                Icons.water_drop_outlined,
+                Color(0xFF0284C7),
+              ),
+              (
+                'BILL',
+                'Bring Bill',
+                'Ask waiter to bring final bill',
+                Icons.receipt_long_rounded,
+                Color(0xFF059669),
+              ),
+              (
+                'CLEANING',
+                'Clean Table',
+                'Request table cleaning / tissues',
+                Icons.cleaning_services_outlined,
+                Color(0xFFD97706),
+              ),
+            ])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    cubit.callWaiter(reason: item.$1);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: item.$5.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: item.$5.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(item.$4, color: item.$5),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.$2,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              Text(
+                                item.$3,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(Icons.send_rounded, size: 18, color: item.$5),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -1277,6 +1689,48 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
         const SizedBox(width: 8),
         InkWell(
           borderRadius: BorderRadius.circular(14),
+          onTap: cubit.toggleVegOnly,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 11),
+            decoration: BoxDecoration(
+              color: state.dietaryFilter == 'VEG'
+                  ? const Color(0xFF059669)
+                  : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: state.dietaryFilter == 'VEG'
+                    ? const Color(0xFF059669)
+                    : Colors.grey.shade300,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.eco_rounded,
+                  size: 16,
+                  color: state.dietaryFilter == 'VEG'
+                      ? Colors.white
+                      : const Color(0xFF059669),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Veg',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                    color: state.dietaryFilter == 'VEG'
+                        ? Colors.white
+                        : AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        InkWell(
+          borderRadius: BorderRadius.circular(14),
           onTap: () => _openFilterBoxSheet(context, cubit, state),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -1486,7 +1940,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                         ),
                         const SizedBox(width: 6),
                       ],
-                      if (p.showRatings && p.ratingCount > 0)
+                      if (p.showRatings && p.ratingCount > 0) ...[
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -1521,6 +1975,31 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                             ],
                           ),
                         ),
+                        if (p.averageRating >= 4.2 && p.ratingCount >= 2) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFF59E0B), Color(0xFFEA580C)],
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'BESTSELLER',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -1534,6 +2013,18 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                       height: 1.15,
                     ),
                   ),
+                  if (p.nameLocal != null && p.nameLocal!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      p.nameLocal!.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 3),
                   Row(
                     children: [
@@ -2233,6 +2724,25 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                               ),
                             ),
                           ),
+                        for (final addon in item.addons)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '+ ${addon.name}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF047857),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -2266,6 +2776,27 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           }),
           const Divider(height: 16),
           if (!state.addingToActiveOrder) ...[
+            const SizedBox(height: AppSpacing.xs),
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment<bool>(
+                  value: false,
+                  icon: const Icon(Icons.table_restaurant_outlined, size: 17),
+                  label: Text(
+                    state.table != null
+                        ? 'Dine-In (Table ${state.table!.tableNumber})'
+                        : 'Dine-In',
+                  ),
+                ),
+                const ButtonSegment<bool>(
+                  value: true,
+                  icon: Icon(Icons.takeout_dining_outlined, size: 17),
+                  label: Text('Takeaway / Parcel'),
+                ),
+              ],
+              selected: {state.isTakeaway},
+              onSelectionChanged: (sel) => cubit.setTakeaway(sel.first),
+            ),
             const SizedBox(height: AppSpacing.sm),
             AppTextField(
               controller: _nameCtrl,
@@ -2433,21 +2964,64 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
             ),
           ],
           const SizedBox(height: AppSpacing.md),
-          AppButton(
-            label: state.submittingOrder
-                ? 'Sending...'
-                : state.addingToActiveOrder && state.activeOrder != null
-                ? 'Add to Order #${state.activeOrder!.orderNumber}'
-                : context.tr('place_order'),
-            icon: Icons.check_circle_outline,
-            onPressed: state.submittingOrder
-                ? null
-                : () => _submitOrder(
-                    cubit,
-                    state,
-                    onOrderSubmitted: onOrderSubmitted,
-                    onValidationChanged: onValidationChanged,
+          Builder(
+            builder: (context) {
+              final timing = hotel.evaluateLiveTiming();
+              final blockedClosed =
+                  timing.hasHours &&
+                  !timing.isOpen &&
+                  !state.addingToActiveOrder;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (blockedClosed) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppColors.error.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        timing.message ??
+                            'Hotel is closed and not accepting new orders right now.',
+                        style: const TextStyle(
+                          color: AppColors.error,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                  AppButton(
+                    label: blockedClosed
+                        ? 'Hotel Currently Closed'
+                        : state.submittingOrder
+                        ? 'Sending...'
+                        : state.addingToActiveOrder && state.activeOrder != null
+                        ? 'Add to Order #${state.activeOrder!.orderNumber}'
+                        : context.tr('place_order'),
+                    icon: blockedClosed
+                        ? Icons.lock_clock_rounded
+                        : Icons.check_circle_outline,
+                    onPressed: (state.submittingOrder || blockedClosed)
+                        ? null
+                        : () => _submitOrder(
+                            cubit,
+                            state,
+                            onOrderSubmitted: onOrderSubmitted,
+                            onValidationChanged: onValidationChanged,
+                          ),
                   ),
+                ],
+              );
+            },
           ),
         ],
     );
@@ -2688,17 +3262,22 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
 }
 
 class _BannerPill extends StatelessWidget {
-  const _BannerPill({required this.icon, required this.label});
+  const _BannerPill({
+    required this.icon,
+    required this.label,
+    this.onTap,
+  });
 
   final IconData icon;
   final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.16),
+        color: Colors.white.withValues(alpha: onTap != null ? 0.24 : 0.16),
         borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
         border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
       ),
@@ -2714,7 +3293,24 @@ class _BannerPill extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
+          if (onTap != null) ...[
+            const SizedBox(width: 3),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 14,
+              color: Colors.white,
+            ),
+          ],
         ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+        child: pill,
       ),
     );
   }

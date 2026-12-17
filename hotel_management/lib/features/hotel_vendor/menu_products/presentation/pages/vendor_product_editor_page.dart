@@ -11,6 +11,7 @@ import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 
 class VendorProductEditorPage extends StatefulWidget {
@@ -40,6 +41,7 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
   late bool _showRatings;
 
   late final TextEditingController _nameCtrl;
+  late final TextEditingController _nameLocalCtrl;
   late final TextEditingController _priceCtrl;
   late final TextEditingController _stockCtrl;
   late final TextEditingController _prepTimeCtrl;
@@ -50,6 +52,7 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
 
   late final List<String> _images;
   late final List<Map<String, dynamic>> _variants;
+  late final List<Map<String, dynamic>> _addons;
 
   bool _saving = false;
   bool _uploadingImages = false;
@@ -79,6 +82,9 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
     _showRatings = p?['showRatings'] != false;
 
     _nameCtrl = TextEditingController(text: p?['name']?.toString() ?? '');
+    _nameLocalCtrl = TextEditingController(
+      text: p?['nameLocal']?.toString() ?? '',
+    );
     _priceCtrl = TextEditingController(text: p?['price']?.toString() ?? '');
     _priceCtrl.addListener(_onPriceChanged);
     _stockCtrl = TextEditingController(
@@ -112,6 +118,9 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
     _variants = (p?['variants'] as List<dynamic>? ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+    _addons = (p?['addons'] as List<dynamic>? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
   }
 
   void _onPriceChanged() {
@@ -121,6 +130,7 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _nameLocalCtrl.dispose();
     _priceCtrl.removeListener(_onPriceChanged);
     _priceCtrl.dispose();
     _stockCtrl.dispose();
@@ -350,6 +360,92 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
     priceCtrl.dispose();
   }
 
+  Future<void> _showAddOrEditAddonDialog({int? editIndex}) async {
+    final existing = editIndex != null ? _addons[editIndex] : null;
+    final nameCtrl = TextEditingController(
+      text: existing?['name']?.toString() ?? '',
+    );
+    final priceCtrl = TextEditingController(
+      text: existing?['price']?.toString() ?? '',
+    );
+    String? dialogErr;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(editIndex != null ? 'Edit Add-on' : 'Add Extra / Add-on'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (dialogErr != null) ...[
+                Text(
+                  dialogErr!,
+                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+              AppTextField(
+                controller: nameCtrl,
+                label: 'Add-on Name (e.g. Extra Cheese, Butter)',
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              AppTextField(
+                controller: priceCtrl,
+                label: 'Extra Price (₹)',
+                hintText: 'e.g. 25.00',
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: AppInputValidators.priceFormatters,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final aName = nameCtrl.text.trim();
+                final aPrice = priceCtrl.text.trim();
+                if (aName.isEmpty) {
+                  setDialogState(() => dialogErr = 'Add-on name is required.');
+                  return;
+                }
+                if (!AppInputValidators.isValidPrice(aPrice, allowZero: true)) {
+                  setDialogState(
+                    () => dialogErr = 'Enter a valid price (e.g. 25.00).',
+                  );
+                  return;
+                }
+                final parsed = double.parse(aPrice);
+                final entry = <String, dynamic>{
+                  'name': aName,
+                  'price': parsed.toStringAsFixed(2),
+                  'isAvailable': true,
+                };
+                setState(() {
+                  if (editIndex != null) {
+                    _addons[editIndex] = entry;
+                  } else {
+                    _addons.add(entry);
+                  }
+                });
+                Navigator.of(ctx).pop();
+              },
+              child: Text(editIndex != null ? 'Save' : 'Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    priceCtrl.dispose();
+  }
+
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
     final price = _priceCtrl.text.trim();
@@ -406,6 +502,9 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
     final payload = <String, dynamic>{
       'categoryId': _selectedCategoryId,
       'name': name,
+      'nameLocal': _nameLocalCtrl.text.trim().isNotEmpty
+          ? _nameLocalCtrl.text.trim()
+          : null,
       'mealCourse': autoMealCourse,
       'dietaryType': _dietaryType,
       'spiceLevel': _spiceLevel,
@@ -422,6 +521,7 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
           ? null
           : int.tryParse(_stockCtrl.text.trim()),
       'variants': _variants,
+      'addons': _addons,
       'isAvailable': _isAvailable,
       'showIngredients': _showIngredients,
       'showVideo': _showVideo,
@@ -653,6 +753,12 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                       AppTextField(
                         controller: _nameCtrl,
                         label: 'Dish Name *',
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      AppTextField(
+                        controller: _nameLocalCtrl,
+                        label: 'Regional Name (Marathi / Hindi, optional)',
+                        hintText: 'e.g., पनीर बटर मसाला / व्हेज फ्राइड राईस',
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Row(
@@ -976,23 +1082,117 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 20,
-                                  ),
+                                AppSvgIconButton(
+                                  assetPath: AppSvgAssets.edit,
+                                  size: 28,
                                   tooltip: 'Edit Portion',
                                   onPressed: () =>
                                       _showAddOrEditVariantDialog(editIndex: i),
                                 ),
-                                IconButton(
-                                  icon: Icon(
-                                    Icons.delete_outline,
-                                    color: Theme.of(context).colorScheme.error,
-                                  ),
+                                const SizedBox(width: 4),
+                                AppSvgIconButton(
+                                  assetPath: AppSvgAssets.delete,
+                                  size: 28,
                                   tooltip: 'Delete Portion',
                                   onPressed: () =>
                                       setState(() => _variants.removeAt(i)),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // 4B. Extra Add-ons (Optional top-ups)
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Add-ons / Extras (Cheese, Butter, Papad)',
+                              style: textTheme.titleMedium,
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _showAddOrEditAddonDialog,
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('Add Extra'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final preset in const [
+                            ('Extra Butter', '20.00'),
+                            ('Extra Cheese', '35.00'),
+                            ('Roasted Papad', '15.00'),
+                            ('Extra Raita', '25.00'),
+                          ])
+                            ActionChip(
+                              label: Text('+ ${preset.$1} (₹${preset.$2})'),
+                              onPressed: () {
+                                setState(() {
+                                  if (!_addons.any(
+                                    (a) => a['name'] == preset.$1,
+                                  )) {
+                                    _addons.add({
+                                      'name': preset.$1,
+                                      'price': preset.$2,
+                                      'isAvailable': true,
+                                    });
+                                  }
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+                      if (_addons.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.xs),
+                          child: Text(
+                            'No optional add-ons added.',
+                            style: textTheme.bodySmall,
+                          ),
+                        )
+                      else
+                        ...List.generate(_addons.length, (i) {
+                          final a = _addons[i];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              a['name']?.toString() ?? '',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text('+₹${a['price'] ?? '0.00'}'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppSvgIconButton(
+                                  assetPath: AppSvgAssets.edit,
+                                  size: 28,
+                                  tooltip: 'Edit Add-on',
+                                  onPressed: () =>
+                                      _showAddOrEditAddonDialog(editIndex: i),
+                                ),
+                                const SizedBox(width: 4),
+                                AppSvgIconButton(
+                                  assetPath: AppSvgAssets.delete,
+                                  size: 28,
+                                  tooltip: 'Delete Add-on',
+                                  onPressed: () =>
+                                      setState(() => _addons.removeAt(i)),
                                 ),
                               ],
                             ),

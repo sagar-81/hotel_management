@@ -3,6 +3,7 @@ import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/external_launcher.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 import 'package:hotel_management/features/customer/hotel_menu/data/models/hotel_menu_models.dart';
 
@@ -553,7 +554,11 @@ class _AssignedWaiterCard extends StatelessWidget {
                 uriString: 'tel:${waiter.phone}',
                 displayValue: waiter.phone,
               ),
-              icon: const Icon(Icons.call_rounded, size: 17),
+              icon: const AppSvgIcon(
+                assetPath: AppSvgAssets.call,
+                size: 18,
+                withShadow: false,
+              ),
               label: const Text(
                 'Call',
                 style: TextStyle(fontWeight: FontWeight.w800),

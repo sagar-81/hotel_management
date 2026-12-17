@@ -20,7 +20,11 @@ class ProductDetailSheet extends StatefulWidget {
   final Map<String, dynamic> product;
   final String currency;
   final int initialQty;
-  final void Function(int qty, Map<String, dynamic>? selectedVariant) onAddToCart;
+  final void Function(
+    int qty,
+    Map<String, dynamic>? selectedVariant,
+    List<Map<String, dynamic>> selectedAddons,
+  ) onAddToCart;
 
   @override
   State<ProductDetailSheet> createState() => _ProductDetailSheetState();
@@ -31,6 +35,7 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
   int _pageIndex = 0;
   late int _qty;
   int _selectedVariantIdx = 0;
+  final Set<String> _selectedAddonNames = {};
   bool _descExpanded = false;
   bool _ingredientsExpanded = false;
 
@@ -71,16 +76,30 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
     super.dispose();
   }
 
+  double get _addonsTotal {
+    var sum = 0.0;
+    for (final a in _addons) {
+      final name = a['name']?.toString() ?? '';
+      if (_selectedAddonNames.contains(name)) {
+        sum += double.tryParse(a['price']?.toString() ?? '0') ?? 0;
+      }
+    }
+    return sum;
+  }
+
   double get _unitPrice {
     final base =
         double.tryParse(widget.product['price']?.toString() ?? '0') ?? 0;
-    if (_variants.isEmpty) return base;
-    final delta =
-        double.tryParse(
-          _variants[_selectedVariantIdx]['priceDelta']?.toString() ?? '0',
-        ) ??
-        0;
-    return (base + delta).clamp(0.0, 99999999.0);
+    final variantPrice = _variants.isEmpty
+        ? base
+        : (base +
+              (double.tryParse(
+                    _variants[_selectedVariantIdx]['priceDelta']?.toString() ??
+                        '0',
+                  ) ??
+                  0))
+            .clamp(0.0, 99999999.0);
+    return (variantPrice + _addonsTotal).clamp(0.0, 99999999.0);
   }
 
   String _formatAmount(double amount) =>
@@ -533,6 +552,25 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
                                                     color: AppColors.textPrimary,
                                                   ),
                                             ),
+                                            if ((p['nameLocal']
+                                                        ?.toString()
+                                                        .trim() ??
+                                                    '')
+                                                .isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                p['nameLocal'].toString().trim(),
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      color: AppColors
+                                                          .textSecondary,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                              ),
+                                            ],
                                           ],
                                         ),
                                       ),
@@ -880,7 +918,7 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Available Add-ons',
+                                      'Optional Add-ons (Tap to include)',
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleSmall
@@ -893,15 +931,36 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
                                       spacing: 8,
                                       runSpacing: 8,
                                       children: addons.map((a) {
+                                        final aName =
+                                            a['name']?.toString() ?? 'Extra';
                                         final aPrice =
                                             double.tryParse(
                                               a['price']?.toString() ?? '0',
                                             ) ??
                                             0;
-                                        return Chip(
+                                        final isSelected = _selectedAddonNames
+                                            .contains(aName);
+                                        return FilterChip(
+                                          selected: isSelected,
                                           label: Text(
-                                            '${a['name'] ?? 'Extra'} (+$_currencySymbol${_formatAmount(aPrice)})',
+                                            '$aName (+$_currencySymbol${_formatAmount(aPrice)})',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              color: isSelected
+                                                  ? AppColors.primary
+                                                  : AppColors.textPrimary,
+                                            ),
                                           ),
+                                          onSelected: (checked) {
+                                            setState(() {
+                                              if (checked) {
+                                                _selectedAddonNames.add(aName);
+                                              } else {
+                                                _selectedAddonNames
+                                                    .remove(aName);
+                                              }
+                                            });
+                                          },
                                         );
                                       }).toList(),
                                     ),
@@ -1046,11 +1105,19 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
                             onPressed: isDisabled
                                 ? null
                                 : () {
+                                    final pickedAddons = addons
+                                        .where(
+                                          (a) => _selectedAddonNames.contains(
+                                            a['name']?.toString() ?? '',
+                                          ),
+                                        )
+                                        .toList();
                                     widget.onAddToCart(
                                       _qty,
                                       variants.isEmpty
                                           ? null
                                           : variants[_selectedVariantIdx],
+                                      pickedAddons,
                                     );
                                     Navigator.of(context).pop();
                                   },

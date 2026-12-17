@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
+import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 import 'package:hotel_management/features/authentication/presentation/bloc/auth_bloc.dart';
 import 'package:hotel_management/features/authentication/presentation/bloc/auth_event.dart';
@@ -131,7 +133,9 @@ class AppRouterDelegate extends RouterDelegate<Uri>
   Widget _buildScreen(BuildContext context, String path, AuthState state) {
     if (path == AppRoutes.splash && state is AuthInitial) {
       return const Scaffold(
-        body: AppLoadingIndicator(message: 'Restoring HotelFlow session...'),
+        body: AppLoadingIndicator(
+          message: 'Restoring ${AppConstants.appName} session...',
+        ),
       );
     }
 
@@ -254,7 +258,7 @@ class _AuthPlaceholderScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('HotelFlow Sign In')),
+      appBar: AppBar(title: const Text('${AppConstants.appName} Sign In')),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -297,10 +301,14 @@ class _RolePlaceholderScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(title),
         actions: [
-          IconButton(
-            onPressed: onLogout,
-            icon: const Icon(Icons.logout),
-            tooltip: 'Sign out',
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: AppSvgIconButton(
+              assetPath: AppSvgAssets.logout,
+              size: 28,
+              onPressed: onLogout,
+              tooltip: 'Sign out',
+            ),
           ),
         ],
       ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
+import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/responsive/responsive_scaffold.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 import 'package:hotel_management/features/customer/cart/presentation/pages/cart_page.dart';
@@ -61,7 +62,7 @@ class CustomerShell extends StatelessWidget {
       AppRoutes.customerReceipts => 'Receipts',
       AppRoutes.customerProfile => 'Profile',
       AppRoutes.customerSupport => 'Help & Support',
-      _ => 'HotelFlow',
+      _ => AppConstants.appName,
     };
   }
 

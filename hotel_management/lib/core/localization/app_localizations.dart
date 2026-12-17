@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:hotel_management/core/constants/app_constants.dart';
 
 /// Supported languages: English (default), Hindi, and Marathi.
 class AppLocalizations {
@@ -34,6 +35,7 @@ class AppLocalizations {
   }
 
   String tr(String key) {
+    if (key == 'app_name') return AppConstants.appName;
     final lang = locale.languageCode;
     return _localizedValues[lang]?[key] ??
         _localizedValues['en']?[key] ??
@@ -42,7 +44,6 @@ class AppLocalizations {
 
   static const Map<String, Map<String, String>> _localizedValues = {
     'en': {
-      'app_name': 'HotelFlow',
       'sign_in': 'Sign In',
       'sign_out': 'Sign Out',
       'customer': 'Customer',
@@ -104,7 +105,6 @@ class AppLocalizations {
       'language': 'Language',
     },
     'hi': {
-      'app_name': 'HotelFlow',
       'sign_in': 'साइन इन करें',
       'sign_out': 'साइन आउट',
       'customer': 'ग्राहक',
@@ -166,7 +166,6 @@ class AppLocalizations {
       'language': 'भाषा',
     },
     'mr': {
-      'app_name': 'HotelFlow',
       'sign_in': 'साइन इन करा',
       'sign_out': 'साइन आउट',
       'customer': 'ग्राहक',

@@ -1,5 +1,9 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/constants/env_config.dart';
 import 'package:hotel_management/core/network/api_client.dart';
+import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/notifications/notification_alert_service.dart';
 import 'package:hotel_management/core/security/auth_session_manager.dart';
 import 'package:hotel_management/core/security/auth_storage_service.dart';
@@ -11,6 +15,7 @@ import 'package:hotel_management/features/admin/presentation/bloc/admin_dashboar
 import 'package:hotel_management/features/support/data/datasources/support_remote_datasource.dart';
 import 'package:hotel_management/features/support/presentation/bloc/live_chat_cubit.dart';
 import 'package:hotel_management/features/authentication/data/datasources/auth_remote_datasource.dart';
+import 'package:hotel_management/features/authentication/data/models/auth_user_model.dart';
 import 'package:hotel_management/features/authentication/data/repositories/auth_repository_impl.dart';
 import 'package:hotel_management/features/authentication/domain/repositories/auth_repository.dart';
 import 'package:hotel_management/features/authentication/domain/usecases/forgot_password_usecase.dart';
@@ -112,6 +117,45 @@ Future<void> initDependencies({
         authStorage: sl<AuthStorageService>(),
         sessionManager: sl<AuthSessionManager>(),
         logger: sl<AppLogger>(),
+        onRefreshToken: (refreshToken) async {
+          final cfg = sl<EnvConfig>();
+          final storage = sl<AuthStorageService>();
+          final dio = Dio(
+            BaseOptions(
+              baseUrl: cfg.apiBaseUrl,
+              connectTimeout: AppConstants.connectTimeout,
+              receiveTimeout: AppConstants.receiveTimeout,
+              sendTimeout: kIsWeb ? null : AppConstants.sendTimeout,
+              headers: const {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+            ),
+          );
+          final response = await dio.post<Map<String, dynamic>>(
+            ApiEndpoints.refreshToken,
+            data: {'refreshToken': refreshToken},
+          );
+          final data = response.data?['data'] as Map<String, dynamic>?;
+          if (data == null) return null;
+          final tokens = data['tokens'] as Map<String, dynamic>? ?? const {};
+          final newAccess = (tokens['accessToken'] as String?) ?? '';
+          final newRefresh =
+              (tokens['refreshToken'] as String?) ?? refreshToken;
+          if (newAccess.isEmpty) return null;
+          final rawUser = data['user'] as Map<String, dynamic>?;
+          final user = rawUser != null
+              ? AuthUserModel.fromJson(rawUser)
+              : await storage.getUserSession();
+          if (user != null) {
+            await storage.saveSession(
+              accessToken: newAccess,
+              refreshToken: newRefresh,
+              user: user,
+            );
+          }
+          return newAccess;
+        },
       ),
     )
     ..registerLazySingleton<AuthRemoteDataSource>(

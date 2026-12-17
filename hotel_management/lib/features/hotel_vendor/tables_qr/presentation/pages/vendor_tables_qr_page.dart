@@ -3,10 +3,12 @@ import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pa
 
 /// Tables & QR Ordering view sharing the 3D gradient Table & QR management screen.
 class VendorTablesQrPage extends StatelessWidget {
-  const VendorTablesQrPage({super.key});
+  const VendorTablesQrPage({this.isReadOnly = false, super.key});
+
+  final bool isReadOnly;
 
   @override
   Widget build(BuildContext context) {
-    return const VendorTableAnalyticsPage();
+    return VendorTableAnalyticsPage(isReadOnly: isReadOnly);
   }
 }

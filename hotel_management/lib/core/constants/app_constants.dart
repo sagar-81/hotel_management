@@ -1,6 +1,12 @@
-/// Application-wide non-secret constants for HotelFlow.
+/// Application-wide non-secret constants.
+///
+/// Change [appName] here once to rebrand the entire application UI across
+/// Customer, Hotel Vendor, Waiter, Kitchen Staff, and Admin portals.
 abstract final class AppConstants {
-  static const String appName = 'HotelFlow';
+  static const String appName = 'DineEase';
+  static const String vendorPortalName = '$appName Vendor';
+  static const String adminPortalName = '$appName Admin';
+  static const String partnerFallbackName = '$appName Partner';
   static const String appTagline = 'Multi-Hotel & Restaurant Management';
 
   // Network timeouts

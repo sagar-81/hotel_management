@@ -7,6 +7,7 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/admin/data/models/admin_models.dart';
 import 'package:hotel_management/features/admin/presentation/bloc/admin_dashboard_cubit.dart';
@@ -286,21 +287,21 @@ class _AdminPlansPageState extends State<AdminPlansPage> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  IconButton(
-                                    icon: const Icon(Icons.edit_outlined),
+                                  AppSvgIconButton(
+                                    assetPath: AppSvgAssets.edit,
+                                    size: 28,
                                     tooltip: 'Edit Plan',
                                     onPressed: () =>
                                         _showCreatePlanDialog(plan: plan),
                                   ),
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      color:
-                                          Theme.of(context).colorScheme.error,
-                                    ),
+                                  const SizedBox(width: 4),
+                                  AppSvgIconButton(
+                                    assetPath: AppSvgAssets.delete,
+                                    size: 28,
                                     tooltip: 'Delete Plan',
                                     onPressed: () => _confirmDeletePlan(plan),
                                   ),
+                                  const SizedBox(width: 6),
                                   AppStatusBadge(
                                     label: plan.isActive ? 'ACTIVE' : 'DISABLED',
                                     tone: plan.isActive

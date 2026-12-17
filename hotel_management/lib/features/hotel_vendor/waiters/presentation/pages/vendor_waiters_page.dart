@@ -15,6 +15,7 @@ import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/hotel_vendor/waiters/data/models/waiter_member.dart';
 
@@ -81,6 +82,8 @@ class _VendorWaitersPageState extends State<VendorWaitersPage> {
   Future<void> _showWaiterDialog({WaiterMember? existing}) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+    final emailCtrl = TextEditingController(text: existing?.loginEmail ?? '');
+    final passCtrl = TextEditingController();
     String? photoUrl = existing?.photoUrl;
     bool isActive = existing?.isActive ?? true;
     bool uploading = false;
@@ -241,6 +244,30 @@ class _VendorWaitersPageState extends State<VendorWaitersPage> {
                       value: isActive,
                       onChanged: (v) => setDialogState(() => isActive = v),
                     ),
+                    const Divider(height: 18),
+                    Text(
+                      'App Login Access (Optional — Restricted Waiter Portal)',
+                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    AppTextField(
+                      controller: emailCtrl,
+                      label: 'Waiter Login Email (optional)',
+                      prefixIcon: Icons.email_outlined,
+                      keyboardType: TextInputType.emailAddress,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    AppTextField(
+                      controller: passCtrl,
+                      label: existing?.hasLoginAccess == true
+                          ? 'New Password (leave blank to keep)'
+                          : 'Login Password (min 8 chars)',
+                      prefixIcon: Icons.lock_outline,
+                      isPassword: true,
+                    ),
                   ],
                 ),
               ),
@@ -260,6 +287,8 @@ class _VendorWaitersPageState extends State<VendorWaitersPage> {
                     : () async {
                         final name = nameCtrl.text.trim();
                         final phone = phoneCtrl.text.trim();
+                        final loginEmail = emailCtrl.text.trim();
+                        final loginPass = passCtrl.text;
                         if (name.length < 2) {
                           setDialogState(
                             () => dialogErr = 'Waiter name is required.',
@@ -273,6 +302,23 @@ class _VendorWaitersPageState extends State<VendorWaitersPage> {
                           );
                           return;
                         }
+                        if (loginEmail.isNotEmpty) {
+                          if (!AppInputValidators.isValidEmail(loginEmail)) {
+                            setDialogState(
+                              () => dialogErr = 'Enter a valid login email.',
+                            );
+                            return;
+                          }
+                          final needsPass = existing?.hasLoginAccess != true;
+                          if ((needsPass && loginPass.length < 8) ||
+                              (loginPass.isNotEmpty && loginPass.length < 8)) {
+                            setDialogState(
+                              () => dialogErr =
+                                  'Login password must be at least 8 characters.',
+                            );
+                            return;
+                          }
+                        }
                         setDialogState(() {
                           saving = true;
                           dialogErr = null;
@@ -283,6 +329,8 @@ class _VendorWaitersPageState extends State<VendorWaitersPage> {
                             'phone': phone,
                             'photoUrl': photoUrl,
                             'isActive': isActive,
+                            if (loginEmail.isNotEmpty) 'loginEmail': loginEmail,
+                            if (loginPass.isNotEmpty) 'loginPassword': loginPass,
                           };
                           if (existing == null) {
                             await _api.post<Map<String, dynamic>>(
@@ -314,6 +362,8 @@ class _VendorWaitersPageState extends State<VendorWaitersPage> {
     );
     nameCtrl.dispose();
     phoneCtrl.dispose();
+    emailCtrl.dispose();
+    passCtrl.dispose();
   }
 
   Future<void> _deleteWaiter(WaiterMember waiter) async {
@@ -559,33 +609,37 @@ class _VendorWaitersPageState extends State<VendorWaitersPage> {
                                             ),
                                           ],
                                         ),
+                                        if (waiter.hasLoginAccess) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            'App Access: ${waiter.loginEmail ?? 'Active'}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.primary,
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
                                   Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      IconButton(
-                                        icon: const Icon(
-                                          Icons.edit_outlined,
-                                          size: 20,
-                                        ),
+                                      AppSvgIconButton(
+                                        assetPath: AppSvgAssets.edit,
+                                        size: 28,
                                         tooltip: 'Edit Waiter',
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
                                         onPressed: () =>
                                             _showWaiterDialog(existing: waiter),
                                       ),
-                                      const SizedBox(height: 10),
-                                      IconButton(
-                                        icon: const Icon(
-                                          Icons.delete_outline,
-                                          size: 20,
-                                          color: AppColors.error,
-                                        ),
+                                      const SizedBox(height: 6),
+                                      AppSvgIconButton(
+                                        assetPath: AppSvgAssets.delete,
+                                        size: 28,
                                         tooltip: 'Remove Waiter',
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(),
                                         onPressed: () => _deleteWaiter(waiter),
                                       ),
                                     ],

@@ -26,6 +26,8 @@ class RealtimeSocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   static final StreamController<Map<String, dynamic>> _pendingCountController =
       StreamController<Map<String, dynamic>>.broadcast();
+  static final StreamController<Map<String, dynamic>> _waiterCallController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   static Stream<Map<String, dynamic>> get stockUpdates =>
       _stockController.stream;
@@ -37,6 +39,8 @@ class RealtimeSocketService {
       _orderUpdatedController.stream;
   static Stream<Map<String, dynamic>> get pendingOrderCountUpdates =>
       _pendingCountController.stream;
+  static Stream<Map<String, dynamic>> get tableCallWaiter =>
+      _waiterCallController.stream;
 
   static String _socketOrigin() {
     final apiBase = sl<EnvConfig>().apiBaseUrl;
@@ -130,6 +134,12 @@ class RealtimeSocketService {
     _socket!.on('order:pending_count', (data) {
       if (data is Map) {
         _pendingCountController.add(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket!.on('table:call_waiter', (data) {
+      if (data is Map) {
+        _waiterCallController.add(Map<String, dynamic>.from(data));
       }
     });
   }

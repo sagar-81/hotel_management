@@ -15,6 +15,9 @@ class MultiImagePickerSection extends StatefulWidget {
     required this.onChanged,
     this.maxImages = 5,
     this.title = 'Hotel Photos (up to 5)',
+    this.addButtonLabel,
+    this.previewWidth = 76,
+    this.previewHeight = 64,
     super.key,
   });
 
@@ -23,6 +26,9 @@ class MultiImagePickerSection extends StatefulWidget {
   final ValueChanged<List<String>> onChanged;
   final int maxImages;
   final String title;
+  final String? addButtonLabel;
+  final double previewWidth;
+  final double previewHeight;
 
   @override
   State<MultiImagePickerSection> createState() =>
@@ -108,7 +114,11 @@ class _MultiImagePickerSectionState extends State<MultiImagePickerSection> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.add_photo_alternate_outlined, size: 18),
-                label: Text(_uploading ? 'Uploading...' : 'Add Photos'),
+                label: Text(
+                  _uploading
+                      ? 'Uploading...'
+                      : (widget.addButtonLabel ?? 'Add Photos'),
+                ),
               ),
           ],
         ),
@@ -132,12 +142,12 @@ class _MultiImagePickerSectionState extends State<MultiImagePickerSection> {
                     borderRadius: BorderRadius.circular(10),
                     child: Image.network(
                       resolveMediaUrl(url),
-                      width: 76,
-                      height: 64,
+                      width: widget.previewWidth,
+                      height: widget.previewHeight,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => Container(
-                        width: 76,
-                        height: 64,
+                        width: widget.previewWidth,
+                        height: widget.previewHeight,
                         color: Colors.grey.shade200,
                         child: const Icon(Icons.broken_image_outlined),
                       ),

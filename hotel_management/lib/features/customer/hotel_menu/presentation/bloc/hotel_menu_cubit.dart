@@ -162,6 +162,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       if (hotel.id.isNotEmpty) {
         await RealtimeSocketService.connect(hotelId: hotel.id);
       }
+      await _restoreActiveOrderIfAny(slug);
       for (final h in history) {
         if (h.orderId.isNotEmpty && !h.isPaid && h.status != 'CANCELLED') {
           await RealtimeSocketService.joinOrder(h.orderId);
@@ -205,6 +206,52 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
         clearSearchResults: true,
       ),
     );
+  }
+
+  void toggleVegOnly() {
+    final nextDietary = state.dietaryFilter == 'VEG' ? 'ALL' : 'VEG';
+    applyFilters(
+      categoryId: state.selectedCategoryId,
+      dietary: nextDietary,
+      sortOption: state.sortOption,
+    );
+  }
+
+  Future<bool> callWaiter({required String reason, String? note}) async {
+    final token = _currentQr?.publicToken ?? state.table?.publicToken ?? '';
+    if (token.isEmpty) {
+      _notify('Table QR token missing — scan table QR to alert staff.', isError: true);
+      return false;
+    }
+    try {
+      await _api.post<Map<String, dynamic>>(
+        '/public/qr/$token/call-waiter',
+        data: {
+          'reason': reason,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      );
+      _notify(
+        'Staff notified for Table ${state.table?.tableNumber ?? ''}! Waiter will be with you shortly.',
+      );
+      return true;
+    } catch (e) {
+      _notify('Could not reach counter: ${formatErrorMessage(e)}', isError: true);
+      return false;
+    }
+  }
+
+  Future<String?> fetchUpiQrSvg(String upiUrl) async {
+    try {
+      final res = await _api.get<Map<String, dynamic>>(
+        '/public/upi-qr',
+        queryParameters: {'data': upiUrl},
+      );
+      final svg = res.data?['data']?['svg']?.toString();
+      return (svg != null && svg.isNotEmpty) ? svg : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   void applyFilters({
@@ -467,19 +514,45 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
     emit(state.copyWith(tipAmount: amount));
   }
 
-  String _cartKey(String productId, [String? variantName]) =>
-      variantName != null && variantName.isNotEmpty
-          ? '$productId::$variantName'
-          : productId;
+  void setTakeaway(bool value) {
+    emit(state.copyWith(isTakeaway: value));
+  }
 
-  void addToCart(MenuProduct product, {int qty = 1, ProductVariant? variant}) {
-    final key = _cartKey(product.id, variant?.name);
+  String _cartKey(
+    String productId, [
+    String? variantName,
+    List<String> addonNames = const [],
+  ]) {
+    final sortedAddons = List<String>.from(addonNames)..sort();
+    final variantPart =
+        variantName != null && variantName.isNotEmpty ? '::$variantName' : '';
+    final addonPart =
+        sortedAddons.isNotEmpty ? '::addons:${sortedAddons.join('+')}' : '';
+    return '$productId$variantPart$addonPart';
+  }
+
+  void addToCart(
+    MenuProduct product, {
+    int qty = 1,
+    ProductVariant? variant,
+    List<ProductAddon> addons = const [],
+  }) {
+    final key = _cartKey(
+      product.id,
+      variant?.name,
+      addons.map((a) => a.name).toList(),
+    );
     final next = Map<String, CartLineItem>.from(state.cart);
     final existing = next[key];
-    if (existing != null && variant == null) {
+    if (existing != null && variant == null && addons.isEmpty) {
       next[key] = existing.copyWith(qty: existing.qty + qty);
     } else {
-      next[key] = CartLineItem(product: product, qty: qty, variant: variant);
+      next[key] = CartLineItem(
+        product: product,
+        qty: qty,
+        variant: variant,
+        addons: addons,
+      );
     }
     emit(state.copyWith(cart: next));
   }
@@ -662,6 +735,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
         },
         'customerName': guestName,
         'customerPhone': guestPhone,
+        'isTakeaway': state.isTakeaway,
         if (state.appliedCoupon != null) 'couponCode': state.appliedCoupon!.code,
         if (state.tipAmount > 0) 'tipAmount': state.tipAmount,
         if (notes.trim().isNotEmpty) 'notes': notes.trim(),
@@ -683,6 +757,8 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('hotelflow_guest_name', guestName);
       await prefs.setString('hotelflow_guest_phone', guestPhone);
+      final slug = hotel?.slug ?? qr?.hotelId ?? '';
+      await _saveActiveOrderRef(slug, order);
 
       emit(
         state.copyWith(
@@ -691,6 +767,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
           hotelHistory: history,
           activeSection: HotelMenuSection.currentOrder,
           addingToActiveOrder: false,
+          isTakeaway: false,
           tipAmount: 0.0,
           cart: const {},
           clearCoupon: true,
@@ -810,6 +887,11 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
 
     emit(state.copyWith(activeOrder: nextActive, hotelHistory: nextHistory));
     _updateStoredHistoryStatus(orderId, newStatus);
+    if (nextActive != null &&
+        (nextActive.isPaid || nextActive.isCancelled)) {
+      final slug = state.hotel?.slug ?? _currentQr?.hotelId ?? '';
+      _saveActiveOrderRef(slug, null);
+    }
 
     if (matchedActive) {
       _notify('Order #${active.orderNumber} is now $newStatus');
@@ -825,6 +907,58 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       final updated = CustomerOrder.fromJson(rawOrder);
       emit(state.copyWith(activeOrder: updated));
       _saveOrderToHistory(updated);
+      if (updated.isPaid || updated.isCancelled) {
+        final slug = state.hotel?.slug ?? _currentQr?.hotelId ?? '';
+        _saveActiveOrderRef(slug, null);
+      }
+    }
+  }
+
+  Future<void> _saveActiveOrderRef(
+    String hotelSlug,
+    CustomerOrder? order,
+  ) async {
+    if (hotelSlug.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'hotelflow_active_order_$hotelSlug';
+    if (order == null || order.isPaid || order.isCancelled) {
+      await prefs.remove(key);
+      return;
+    }
+    await prefs.setString(
+      key,
+      jsonEncode({'id': order.id, 'orderNumber': order.orderNumber}),
+    );
+  }
+
+  Future<void> _restoreActiveOrderIfAny(String hotelSlug) async {
+    if (hotelSlug.isEmpty || state.activeOrder != null) return;
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'hotelflow_active_order_$hotelSlug';
+    final raw = prefs.getString(key);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final id = decoded['id']?.toString() ?? '';
+      final orderNo = decoded['orderNumber']?.toString() ?? '';
+      if (id.isEmpty || orderNo.isEmpty) return;
+      final res = await _api.get<Map<String, dynamic>>(
+        '/public/orders/$id',
+        queryParameters: {'orderNumber': orderNo},
+      );
+      final data = res.data?['data'] as Map<String, dynamic>?;
+      if (data == null || isClosed) return;
+      final restored = CustomerOrder.fromJson(data);
+      if (restored.isPaid || restored.isCancelled) {
+        await prefs.remove(key);
+        return;
+      }
+      await RealtimeSocketService.joinOrder(restored.id);
+      if (!isClosed) {
+        emit(state.copyWith(activeOrder: restored));
+      }
+    } catch (_) {
+      await prefs.remove(key);
     }
   }
 

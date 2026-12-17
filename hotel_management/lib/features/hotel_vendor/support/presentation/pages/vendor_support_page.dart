@@ -6,6 +6,7 @@ import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/support/data/datasources/support_remote_datasource.dart';
 import 'package:hotel_management/features/support/data/models/support_models.dart';
@@ -369,16 +370,16 @@ class _VendorSupportPageState extends State<VendorSupportPage> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        icon: const Icon(Icons.edit_outlined),
+                      AppSvgIconButton(
+                        assetPath: AppSvgAssets.edit,
+                        size: 28,
                         tooltip: 'Edit FAQ',
                         onPressed: () => _showEditFaqDialog(f),
                       ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.delete_outline,
-                          color: Theme.of(context).colorScheme.error,
-                        ),
+                      const SizedBox(width: 4),
+                      AppSvgIconButton(
+                        assetPath: AppSvgAssets.delete,
+                        size: 28,
                         tooltip: 'Delete FAQ',
                         onPressed: () => _confirmDeleteFaq(f),
                       ),

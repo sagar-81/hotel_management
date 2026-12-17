@@ -7,6 +7,7 @@ import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_dialog.dart';
+import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 import 'package:hotel_management/features/hotel_vendor/kitchen_staff/data/models/kitchen_staff_member.dart';
 import 'package:hotel_management/features/hotel_vendor/kitchen_staff/presentation/bloc/vendor_kitchen_staff_cubit.dart';
@@ -35,6 +36,8 @@ class _KitchenStaffCardView extends StatelessWidget {
     final cubit = context.read<VendorKitchenStaffCubit>();
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+    final emailCtrl = TextEditingController(text: existing?.loginEmail ?? '');
+    final passCtrl = TextEditingController();
     String selectedRole = existing?.roleLabel ?? 'Kitchen Chef';
     String? dialogError;
     bool saving = false;
@@ -103,6 +106,30 @@ class _KitchenStaffCardView extends StatelessWidget {
                       }
                     },
                   ),
+                  const Divider(height: 18),
+                  Text(
+                    'App Login Access (Optional — Kitchen Queue Only)',
+                    style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  AppTextField(
+                    controller: emailCtrl,
+                    label: 'Kitchen Login Email (optional)',
+                    prefixIcon: Icons.email_outlined,
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  AppTextField(
+                    controller: passCtrl,
+                    label: existing?.hasLoginAccess == true
+                        ? 'New Password (leave blank to keep)'
+                        : 'Login Password (min 8 chars)',
+                    prefixIcon: Icons.lock_outline,
+                    isPassword: true,
+                  ),
                 ],
               ),
             ),
@@ -118,6 +145,8 @@ class _KitchenStaffCardView extends StatelessWidget {
                   : () async {
                       final name = nameCtrl.text.trim();
                       final phone = phoneCtrl.text.trim();
+                      final loginEmail = emailCtrl.text.trim();
+                      final loginPass = passCtrl.text;
                       if (name.length < 2) {
                         setDialogState(
                           () => dialogError = 'Enter staff name (min 2 chars).',
@@ -131,6 +160,23 @@ class _KitchenStaffCardView extends StatelessWidget {
                         );
                         return;
                       }
+                      if (loginEmail.isNotEmpty) {
+                        if (!AppInputValidators.isValidEmail(loginEmail)) {
+                          setDialogState(
+                            () => dialogError = 'Enter a valid login email.',
+                          );
+                          return;
+                        }
+                        final needsPass = existing?.hasLoginAccess != true;
+                        if ((needsPass && loginPass.length < 8) ||
+                            (loginPass.isNotEmpty && loginPass.length < 8)) {
+                          setDialogState(
+                            () => dialogError =
+                                'Login password must be at least 8 characters.',
+                          );
+                          return;
+                        }
+                      }
                       setDialogState(() {
                         saving = true;
                         dialogError = null;
@@ -140,12 +186,16 @@ class _KitchenStaffCardView extends StatelessWidget {
                               name: name,
                               phone: phone,
                               roleLabel: selectedRole,
+                              loginEmail: loginEmail,
+                              loginPassword: loginPass,
                             )
                           : await cubit.updateStaff(
                               id: existing.id,
                               name: name,
                               phone: phone,
                               roleLabel: selectedRole,
+                              loginEmail: loginEmail,
+                              loginPassword: loginPass,
                             );
                       if (ctx.mounted && ok) {
                         Navigator.of(ctx).pop();
@@ -161,6 +211,8 @@ class _KitchenStaffCardView extends StatelessWidget {
     );
     nameCtrl.dispose();
     phoneCtrl.dispose();
+    emailCtrl.dispose();
+    passCtrl.dispose();
   }
 
   @override
@@ -243,22 +295,25 @@ class _KitchenStaffCardView extends StatelessWidget {
                       '${m.name} • ${m.phone}',
                       style: textTheme.titleSmall,
                     ),
-                    subtitle: Text(m.roleLabel),
+                    subtitle: Text(
+                      m.hasLoginAccess && m.loginEmail != null
+                          ? '${m.roleLabel} • App Access: ${m.loginEmail}'
+                          : m.roleLabel,
+                    ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          icon: const Icon(Icons.edit_outlined, size: 20),
+                        AppSvgIconButton(
+                          assetPath: AppSvgAssets.edit,
+                          size: 28,
                           tooltip: 'Edit Staff',
                           onPressed: () =>
                               _showStaffDialog(context, existing: m),
                         ),
-                        IconButton(
-                          icon: Icon(
-                            Icons.delete_outline,
-                            size: 20,
-                            color: Theme.of(context).colorScheme.error,
-                          ),
+                        const SizedBox(width: 4),
+                        AppSvgIconButton(
+                          assetPath: AppSvgAssets.delete,
+                          size: 28,
                           tooltip: 'Remove Staff',
                           onPressed: () async {
                             final confirmed = await AppDialog.showConfirmation(

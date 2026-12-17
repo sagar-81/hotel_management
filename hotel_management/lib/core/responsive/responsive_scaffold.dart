@@ -167,8 +167,17 @@ class _DesktopScaffold extends StatelessWidget {
                   actions: [
                     if (extraActions != null) ...extraActions!,
                     const Padding(
-                      padding: EdgeInsets.only(right: AppSpacing.md),
+                      padding: EdgeInsets.only(right: AppSpacing.xs),
                       child: Center(child: LanguageSwitcher()),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: AppSpacing.md),
+                      child: Center(
+                        child: AnimatedLogoutButton(
+                          tooltip: 'Logout & Exit',
+                          onTap: onLogout,
+                        ),
+                      ),
                     ),
                   ],
                 ),

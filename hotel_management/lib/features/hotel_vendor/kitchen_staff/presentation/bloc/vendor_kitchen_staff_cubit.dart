@@ -86,12 +86,22 @@ class VendorKitchenStaffCubit extends Cubit<VendorKitchenStaffState> {
     required String name,
     required String phone,
     String roleLabel = 'Kitchen Staff',
+    String? loginEmail,
+    String? loginPassword,
   }) async {
     emit(state.copyWith(submitting: true));
     try {
       final res = await _api.post<Map<String, dynamic>>(
         ApiEndpoints.vendorKitchenStaff,
-        data: {'name': name, 'phone': phone, 'roleLabel': roleLabel},
+        data: {
+          'name': name,
+          'phone': phone,
+          'roleLabel': roleLabel,
+          if (loginEmail != null && loginEmail.isNotEmpty)
+            'loginEmail': loginEmail,
+          if (loginPassword != null && loginPassword.isNotEmpty)
+            'loginPassword': loginPassword,
+        },
       );
       final created = KitchenStaffMember.fromJson(
         res.data?['data'] as Map<String, dynamic>? ?? {},
@@ -116,12 +126,22 @@ class VendorKitchenStaffCubit extends Cubit<VendorKitchenStaffState> {
     required String name,
     required String phone,
     String roleLabel = 'Kitchen Staff',
+    String? loginEmail,
+    String? loginPassword,
   }) async {
     emit(state.copyWith(submitting: true));
     try {
       final res = await _api.put<Map<String, dynamic>>(
         '${ApiEndpoints.vendorKitchenStaff}/$id',
-        data: {'name': name, 'phone': phone, 'roleLabel': roleLabel},
+        data: {
+          'name': name,
+          'phone': phone,
+          'roleLabel': roleLabel,
+          if (loginEmail != null && loginEmail.isNotEmpty)
+            'loginEmail': loginEmail,
+          if (loginPassword != null && loginPassword.isNotEmpty)
+            'loginPassword': loginPassword,
+        },
       );
       final updated = KitchenStaffMember.fromJson(
         res.data?['data'] as Map<String, dynamic>? ?? {},
