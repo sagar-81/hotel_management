@@ -159,6 +159,26 @@ router.post(
 );
 
 router.get(
+  '/hotels/:hotelId/upsells',
+  validateRequest({ params: hotelIdParamSchema }),
+  async (req, res, next) => {
+    try {
+      const rawIds = String(req.query?.productIds || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const items = await customerService.getUpsellSuggestions(
+        String(req.params.hotelId),
+        rawIds,
+      );
+      sendSuccess(res, items, 'Upsell suggestions retrieved');
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.get(
   '/hotels/:hotelId/khata',
   validateRequest({ params: hotelIdParamSchema }),
   async (req, res, next) => {

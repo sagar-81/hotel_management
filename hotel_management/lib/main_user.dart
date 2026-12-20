@@ -6,8 +6,7 @@ import 'package:hotel_management/core/config/app_flavor.dart';
 import 'package:hotel_management/core/utils/app_bloc_observer.dart';
 import 'package:hotel_management/core/utils/app_logger.dart';
 
-/// Dedicated Customer / User App entrypoint.
-/// Build with: `flutter build <platform> -t lib/main_user.dart`
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppFlavorConfig.current = AppFlavor.customer;

@@ -13,6 +13,8 @@ class RealtimeSocketService {
 
   static io.Socket? _socket;
   static String? _joinedHotelId;
+  static String? _joinedTableHotelId;
+  static String? _joinedTableId;
   static String? _connectedToken;
   static final Set<String> _joinedOrderIds = <String>{};
 
@@ -28,6 +30,8 @@ class RealtimeSocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   static final StreamController<Map<String, dynamic>> _waiterCallController =
       StreamController<Map<String, dynamic>>.broadcast();
+  static final StreamController<Map<String, dynamic>> _tableCartController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   static Stream<Map<String, dynamic>> get stockUpdates =>
       _stockController.stream;
@@ -41,6 +45,33 @@ class RealtimeSocketService {
       _pendingCountController.stream;
   static Stream<Map<String, dynamic>> get tableCallWaiter =>
       _waiterCallController.stream;
+  static Stream<Map<String, dynamic>> get tableCartUpdates =>
+      _tableCartController.stream;
+
+  static Future<void> joinTableCart(String hotelId, String tableId) async {
+    _joinedTableHotelId = hotelId;
+    _joinedTableId = tableId;
+    await connect();
+    _socket?.emit('table:join', {'hotelId': hotelId, 'tableId': tableId});
+  }
+
+  static void emitTableCartSet({
+    required String hotelId,
+    required String tableId,
+    required List<Map<String, dynamic>> items,
+    String updatedBy = 'Guest',
+  }) {
+    _socket?.emit('table:cart_set', {
+      'hotelId': hotelId,
+      'tableId': tableId,
+      'items': items,
+      'updatedBy': updatedBy,
+    });
+  }
+
+  static void emitTableCartClear(String hotelId, String tableId) {
+    _socket?.emit('table:cart_clear', {'hotelId': hotelId, 'tableId': tableId});
+  }
 
   static String _socketOrigin() {
     final apiBase = sl<EnvConfig>().apiBaseUrl;
@@ -142,5 +173,18 @@ class RealtimeSocketService {
         _waiterCallController.add(Map<String, dynamic>.from(data));
       }
     });
+
+    _socket!.on('table:cart_updated', (data) {
+      if (data is Map) {
+        _tableCartController.add(Map<String, dynamic>.from(data));
+      }
+    });
+
+    if (_joinedTableHotelId != null && _joinedTableId != null) {
+      _socket!.emit('table:join', {
+        'hotelId': _joinedTableHotelId,
+        'tableId': _joinedTableId,
+      });
+    }
   }
 }

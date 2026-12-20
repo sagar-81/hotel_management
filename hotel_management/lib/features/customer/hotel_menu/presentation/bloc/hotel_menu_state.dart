@@ -47,6 +47,8 @@ class HotelMenuState extends Equatable {
     this.submittingOrder = false,
     this.activeOrder,
     this.hotelHistory = const [],
+    this.groupCartEnabled = false,
+    this.upsellProducts = const [],
     this.snackMessage,
     this.snackIsError = false,
     this.snackId = 0,
@@ -83,6 +85,8 @@ class HotelMenuState extends Equatable {
   final bool submittingOrder;
   final CustomerOrder? activeOrder;
   final List<HotelHistoryEntry> hotelHistory;
+  final bool groupCartEnabled;
+  final List<MenuProduct> upsellProducts;
   final String? snackMessage;
   final bool snackIsError;
   final int snackId;
@@ -197,6 +201,8 @@ class HotelMenuState extends Equatable {
     CustomerOrder? activeOrder,
     bool clearActiveOrder = false,
     List<HotelHistoryEntry>? hotelHistory,
+    bool? groupCartEnabled,
+    List<MenuProduct>? upsellProducts,
     String? snackMessage,
     bool? snackIsError,
     int? snackId,
@@ -234,6 +240,8 @@ class HotelMenuState extends Equatable {
       submittingOrder: submittingOrder ?? this.submittingOrder,
       activeOrder: clearActiveOrder ? null : (activeOrder ?? this.activeOrder),
       hotelHistory: hotelHistory ?? this.hotelHistory,
+      groupCartEnabled: groupCartEnabled ?? this.groupCartEnabled,
+      upsellProducts: upsellProducts ?? this.upsellProducts,
       snackMessage: snackMessage,
       snackIsError: snackIsError ?? false,
       snackId: snackId ?? this.snackId,
@@ -273,6 +281,8 @@ class HotelMenuState extends Equatable {
     submittingOrder,
     activeOrder,
     hotelHistory,
+    groupCartEnabled,
+    upsellProducts,
     snackId,
   ];
 }

@@ -11,6 +11,7 @@ const { verifyAccessToken } = require('../core/utils/jwt');
 const { Order, SupportMessage } = require('../database/models');
 
 let ioInstance = null;
+const tableCartStore = new Map();
 
 function initializeSocketIO(server) {
   const io = new SocketIOServer(server, {
@@ -77,6 +78,47 @@ function initializeSocketIO(server) {
       if (typeof orderId === 'string' && orderId.trim().length > 0) {
         void socket.join(`order:${orderId.trim()}`);
       }
+    });
+
+    socket.on('table:join', (data) => {
+      const hotelId = typeof data?.hotelId === 'string' ? data.hotelId.trim() : '';
+      const tableId = typeof data?.tableId === 'string' ? data.tableId.trim() : '';
+      if (!hotelId || !tableId) return;
+      const room = `table:${hotelId}:${tableId}`;
+      void socket.join(room);
+      socket.emit('table:cart_updated', {
+        hotelId,
+        tableId,
+        items: tableCartStore.get(room) || [],
+      });
+    });
+
+    socket.on('table:cart_set', (data) => {
+      const hotelId = typeof data?.hotelId === 'string' ? data.hotelId.trim() : '';
+      const tableId = typeof data?.tableId === 'string' ? data.tableId.trim() : '';
+      if (!hotelId || !tableId) return;
+      const room = `table:${hotelId}:${tableId}`;
+      const items = Array.isArray(data?.items) ? data.items.slice(0, 60) : [];
+      tableCartStore.set(room, items);
+      io.to(room).emit('table:cart_updated', {
+        hotelId,
+        tableId,
+        items,
+        updatedBy: typeof data?.updatedBy === 'string' ? data.updatedBy : 'Guest',
+      });
+    });
+
+    socket.on('table:cart_clear', (data) => {
+      const hotelId = typeof data?.hotelId === 'string' ? data.hotelId.trim() : '';
+      const tableId = typeof data?.tableId === 'string' ? data.tableId.trim() : '';
+      if (!hotelId || !tableId) return;
+      const room = `table:${hotelId}:${tableId}`;
+      tableCartStore.delete(room);
+      io.to(room).emit('table:cart_updated', {
+        hotelId,
+        tableId,
+        items: [],
+      });
     });
 
     const joinChatRoom = (ticketId) => {

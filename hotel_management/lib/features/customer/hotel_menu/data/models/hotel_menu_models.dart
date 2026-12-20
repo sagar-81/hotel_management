@@ -71,6 +71,7 @@ class PublicHotelInfo extends Equatable {
     this.paymentMode = 'DIRECT_UPI',
     this.upiId,
     this.upiPayeeName,
+    this.googleReviewUrl,
     this.gstEnabled = false,
     this.gstPercentage = 0.0,
     this.platformFeeEnabled = false,
@@ -105,6 +106,7 @@ class PublicHotelInfo extends Equatable {
   final String paymentMode;
   final String? upiId;
   final String? upiPayeeName;
+  final String? googleReviewUrl;
   final bool gstEnabled;
   final double gstPercentage;
   final bool platformFeeEnabled;
@@ -267,6 +269,7 @@ class PublicHotelInfo extends Equatable {
       paymentMode: json['paymentMode']?.toString() ?? 'DIRECT_UPI',
       upiId: json['upiId']?.toString(),
       upiPayeeName: json['upiPayeeName']?.toString(),
+      googleReviewUrl: json['googleReviewUrl']?.toString(),
       gstEnabled: json['gstEnabled'] == true,
       gstPercentage:
           double.tryParse(json['gstPercentage']?.toString() ?? '0') ?? 0.0,

@@ -13,6 +13,7 @@ const {
 } = require('../../../core/errors/AppError');
 const { buildPaginationMeta } = require('../../../core/utils/response');
 const {
+  AuditLog,
   DiningTable,
   Hotel,
   KhataEntry,
@@ -1004,6 +1005,205 @@ class OrderService {
     }
 
     return fullTarget;
+  }
+
+  /**
+   * Reduces an order item's quantity (or deletes it if quantity === 0) on an
+   * active unpaid order, optionally restores product stock, recalculates
+   * order subtotal/discount/tax/total, records an AuditLog entry, and emits
+   * real-time Socket.IO updates.
+   */
+  async adjustOrderItemQuantity(hotelId, actorUserId, orderId, itemId, input) {
+    const outcome = await sequelize.transaction(async (transaction) => {
+      const order = await Order.findOne({
+        where: { id: orderId, hotelId },
+        include: [{ model: Hotel, as: 'hotel' }],
+        transaction,
+      });
+      if (!order || !order.hotel) {
+        throw new NotFoundError('Order not found');
+      }
+
+      const blocked = [OrderStatus.PAID, OrderStatus.CANCELLED, OrderStatus.REJECTED];
+      if (blocked.includes(order.status)) {
+        throw new BadRequestError(
+          `Cannot modify items on a ${order.status} order`,
+        );
+      }
+
+      const item = await OrderItem.findOne({
+        where: { id: itemId, orderId: order.id, hotelId },
+        transaction,
+      });
+      if (!item) {
+        throw new NotFoundError('Order item not found');
+      }
+
+      const prevQty = Number(item.quantity || 0);
+      const nextQty = Number(input.quantity);
+      if (!Number.isInteger(nextQty) || nextQty < 0) {
+        throw new BadRequestError('Quantity must be 0 or a positive integer');
+      }
+      if (nextQty >= prevQty) {
+        throw new BadRequestError(
+          'Use Add Item to Bill to add more dishes; this action only reduces or removes items',
+        );
+      }
+
+      const remainingCount = await OrderItem.count({
+        where: { orderId: order.id },
+        transaction,
+      });
+      if (nextQty === 0 && remainingCount <= 1) {
+        throw new BadRequestError(
+          'Cannot remove the last remaining item from an order; cancel the order instead',
+        );
+      }
+
+      const removedQty = prevQty - nextQty;
+      const oldLineTotal = item.lineTotal;
+
+      if (nextQty === 0) {
+        await item.destroy({ transaction });
+      } else {
+        const unitCents = Math.round(Number(item.unitPrice || 0) * 100);
+        const nextLineTotal = ((unitCents * nextQty) / 100).toFixed(2);
+        await item.update(
+          {
+            quantity: nextQty,
+            lineTotal: nextLineTotal,
+          },
+          { transaction },
+        );
+      }
+
+      let stockUpdate = null;
+      if (input.restoreStock !== false && item.productId && removedQty > 0) {
+        const product = await Product.findOne({
+          where: { id: item.productId, hotelId },
+          transaction,
+        });
+        if (
+          product &&
+          product.stockQuantity !== null &&
+          product.stockQuantity !== undefined
+        ) {
+          const nextStock = Number(product.stockQuantity) + removedQty;
+          const nextOutOfStock = nextStock <= 0 ? Boolean(product.isOutOfStock) : false;
+          await product.update(
+            {
+              stockQuantity: nextStock,
+              isOutOfStock: nextOutOfStock,
+            },
+            { transaction },
+          );
+          stockUpdate = {
+            productId: product.id,
+            stockQuantity: nextStock,
+            isOutOfStock: nextOutOfStock,
+          };
+        }
+      }
+
+      const remainingItems = await OrderItem.findAll({
+        where: { orderId: order.id },
+        transaction,
+      });
+      let subtotalCents = 0;
+      for (const row of remainingItems) {
+        subtotalCents += Math.round(Number(row.lineTotal || 0) * 100);
+      }
+
+      let discountCents = 0;
+      let nextCouponCode = order.couponCode || null;
+      if (nextCouponCode && String(nextCouponCode).trim()) {
+        try {
+          const { couponService } = require('../../coupons/coupon.service');
+          const applied = await couponService.validateAndComputeDiscount(
+            hotelId,
+            nextCouponCode,
+            subtotalCents,
+            transaction,
+          );
+          discountCents = applied.discountCents;
+        } catch {
+          discountCents = 0;
+          nextCouponCode = null;
+        }
+      }
+
+      const hotel = order.hotel;
+      const taxableCents = Math.max(0, subtotalCents - discountCents);
+      const gstEnabled = Boolean(hotel.gstEnabled);
+      const taxRatePercent = gstEnabled
+        ? Number(hotel.gstPercentage || 0)
+        : Number(hotel.taxRate || 0);
+      const taxCents = Math.round((taxableCents * taxRatePercent) / 100);
+      const platformFeeCents = hotel.platformFeeEnabled
+        ? Math.round(Number(hotel.platformFeeAmount || 0) * 100)
+        : 0;
+      const tipCents = Math.max(0, Math.round(Number(order.tipAmount || 0) * 100));
+      const totalCents = taxableCents + taxCents + platformFeeCents + tipCents;
+
+      await order.update(
+        {
+          couponCode: nextCouponCode,
+          subtotalAmount: (subtotalCents / 100).toFixed(2),
+          discountAmount: (discountCents / 100).toFixed(2),
+          taxAmount: (taxCents / 100).toFixed(2),
+          platformFeeAmount: (platformFeeCents / 100).toFixed(2),
+          totalAmount: (totalCents / 100).toFixed(2),
+        },
+        { transaction },
+      );
+
+      await AuditLog.create(
+        {
+          adminUserId: actorUserId,
+          action: nextQty === 0 ? 'ORDER_ITEM_REMOVED' : 'ORDER_ITEM_REDUCED',
+          targetType: 'Order',
+          targetId: order.id,
+          oldValue: {
+            itemId: item.id,
+            productName: item.productName,
+            quantity: prevQty,
+            lineTotal: oldLineTotal,
+          },
+          newValue: {
+            quantity: nextQty,
+            removedQty,
+            reason: input.reason,
+            restoreStock: input.restoreStock !== false,
+            updatedTotal: (totalCents / 100).toFixed(2),
+          },
+        },
+        { transaction },
+      );
+
+      return { stockUpdate };
+    });
+
+    const fullOrder = await this.repo.findByIdAndHotel(orderId, hotelId);
+    const io = getSocketIO();
+    if (io && fullOrder) {
+      io.to(`hotel:${hotelId}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
+      io.to(`order:${fullOrder.id}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
+      if (outcome.stockUpdate) {
+        io.to(`hotel:${hotelId}`).emit('product:stock_updated', outcome.stockUpdate);
+        io.to(`hotel:${hotelId}:public`).emit(
+          'product:stock_updated',
+          outcome.stockUpdate,
+        );
+      }
+    }
+
+    return fullOrder;
   }
 }
 

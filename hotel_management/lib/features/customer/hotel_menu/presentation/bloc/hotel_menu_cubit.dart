@@ -34,6 +34,8 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
   StreamSubscription<Map<String, dynamic>>? _stockSub;
   StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
   StreamSubscription<Map<String, dynamic>>? _orderUpdatedSub;
+  StreamSubscription<Map<String, dynamic>>? _tableCartSub;
+  bool _applyingRemoteGroupCart = false;
 
   @override
   Future<void> close() async {
@@ -42,6 +44,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
     await _stockSub?.cancel();
     await _orderStatusSub?.cancel();
     await _orderUpdatedSub?.cancel();
+    await _tableCartSub?.cancel();
     return super.close();
   }
 
@@ -189,7 +192,12 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
   }
 
   void onSearchChanged(String query) {
-    emit(state.copyWith(searchQuery: query));
+    emit(
+      state.copyWith(
+        searchQuery: query,
+        selectedCategoryId: query.trim().isNotEmpty ? 'ALL' : state.selectedCategoryId,
+      ),
+    );
     _triggerDebouncedSearch();
   }
 
@@ -588,6 +596,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       );
     }
     emit(state.copyWith(cart: next));
+    _syncGroupCartOutbound(next);
   }
 
   void incrementProductInCart(
@@ -602,6 +611,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
           ? existing.copyWith(qty: existing.qty + 1)
           : CartLineItem(product: product, qty: 1, variant: variant);
       emit(state.copyWith(cart: next));
+      _syncGroupCartOutbound(next);
       return;
     }
 
@@ -613,6 +623,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       final existing = next[matchingKey]!;
       next[matchingKey] = existing.copyWith(qty: existing.qty + 1);
       emit(state.copyWith(cart: next));
+      _syncGroupCartOutbound(next);
       return;
     }
     final defaultVariant =
@@ -624,6 +635,8 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       variant: defaultVariant,
     );
     emit(state.copyWith(cart: next));
+    _syncGroupCartOutbound(next);
+    unawaited(fetchUpsellSuggestions(next));
   }
 
   void incrementCartItemByKey(String key) {
@@ -632,6 +645,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
     final next = Map<String, CartLineItem>.from(state.cart);
     next[key] = existing.copyWith(qty: existing.qty + 1);
     emit(state.copyWith(cart: next));
+    _syncGroupCartOutbound(next);
   }
 
   void decrementCartItemByKey(String key) {
@@ -644,6 +658,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       next[key] = existing.copyWith(qty: existing.qty - 1);
     }
     emit(state.copyWith(cart: next));
+    _syncGroupCartOutbound(next);
   }
 
   void decrementProductInCart(String productId) {
@@ -660,6 +675,7 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
       next[matchingKey] = existing.copyWith(qty: existing.qty - 1);
     }
     emit(state.copyWith(cart: next));
+    _syncGroupCartOutbound(next);
   }
 
   Future<void> applyCoupon(String rawCode) async {
@@ -1085,5 +1101,145 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
         );
       }
     } catch (_) {}
+  }
+
+  Future<void> fetchAllProductsForMenuCard() async {
+    final hotelId = state.hotel?.id;
+    if (hotelId == null || hotelId.isEmpty) return;
+    if (!state.baseHasMore) return;
+
+    var nextPage = state.baseCurrentPage + 1;
+    var hasMore = state.baseHasMore;
+    final merged = List<MenuProduct>.from(state.products);
+    final existingIds = merged.map((e) => e.id).toSet();
+
+    try {
+      while (hasMore && nextPage <= 15 && !isClosed) {
+        final res = await _api.get<Map<String, dynamic>>(
+          '${ApiEndpoints.publicHotels}/$hotelId/products',
+          queryParameters: {'page': nextPage, 'limit': _pageSize},
+        );
+        final data = res.data?['data'] as Map<String, dynamic>? ?? {};
+        final rawList = data['products'] as List<dynamic>? ?? [];
+        for (final raw in rawList.whereType<Map<String, dynamic>>()) {
+          final item = MenuProduct.fromJson(raw);
+          if (existingIds.add(item.id)) merged.add(item);
+        }
+        final pag = data['pagination'] as Map<String, dynamic>? ?? const {};
+        hasMore = pag['hasMore'] == true;
+        nextPage++;
+      }
+      if (!isClosed) {
+        emit(
+          state.copyWith(
+            products: merged,
+            baseCurrentPage: nextPage - 1,
+            baseTotalProducts: merged.length,
+            baseHasMore: false,
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> fetchUpsellSuggestions([Map<String, CartLineItem>? cartMap]) async {
+    final hotelId = state.hotel?.id;
+    final activeCart = cartMap ?? state.cart;
+    if (hotelId == null || hotelId.isEmpty || activeCart.isEmpty) return;
+    try {
+      final ids = activeCart.values.map((e) => e.product.id).toSet().join(',');
+      final res = await _api.get<Map<String, dynamic>>(
+        '${ApiEndpoints.publicHotels}/$hotelId/upsells',
+        queryParameters: {'productIds': ids},
+      );
+      final raw = res.data?['data'] as List<dynamic>? ?? [];
+      final items = raw
+          .whereType<Map<String, dynamic>>()
+          .map(MenuProduct.fromJson)
+          .where((p) => !activeCart.values.any((c) => c.product.id == p.id))
+          .toList();
+      if (!isClosed) {
+        emit(state.copyWith(upsellProducts: items));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> toggleGroupCart() async {
+    final hotelId = state.hotel?.id;
+    final tableId = state.table?.id;
+    if (hotelId == null || tableId == null) return;
+    final nextEnabled = !state.groupCartEnabled;
+    emit(state.copyWith(groupCartEnabled: nextEnabled));
+
+    if (!nextEnabled) {
+      await _tableCartSub?.cancel();
+      _tableCartSub = null;
+      _notify('Group Table Cart turned off (using personal cart).');
+      return;
+    }
+
+    await _tableCartSub?.cancel();
+    _tableCartSub = RealtimeSocketService.tableCartUpdates.listen((event) {
+      if (event['hotelId']?.toString() != hotelId ||
+          event['tableId']?.toString() != tableId ||
+          !state.groupCartEnabled) {
+        return;
+      }
+      final rawItems = event['items'] as List<dynamic>? ?? [];
+      if (rawItems.isEmpty && state.cart.isNotEmpty) {
+        // Push our existing local cart up when joining an empty group cart
+        _syncGroupCartOutbound(state.cart);
+        return;
+      }
+      _applyingRemoteGroupCart = true;
+      try {
+        final next = <String, CartLineItem>{};
+        for (final raw in rawItems.whereType<Map<String, dynamic>>()) {
+          final pid = raw['productId']?.toString() ?? '';
+          final match = state.products.where((p) => p.id == pid).firstOrNull;
+          if (match == null) continue;
+          final vName = raw['variantName']?.toString();
+          final variant = vName == null
+              ? null
+              : match.variants.where((v) => v.name == vName).firstOrNull;
+          final note = raw['cookingNote']?.toString();
+          final key = _cartKey(match.id, variant?.name, const [], note);
+          next[key] = CartLineItem(
+            product: match,
+            qty: (raw['qty'] as num?)?.toInt() ?? 1,
+            variant: variant,
+            cookingNote: note,
+          );
+        }
+        emit(state.copyWith(cart: next));
+      } finally {
+        _applyingRemoteGroupCart = false;
+      }
+    });
+    await RealtimeSocketService.joinTableCart(hotelId, tableId);
+    _notify('Group Table Cart LIVE! Friends at Table ${state.table!.tableNumber} can add dishes together.');
+  }
+
+  void _syncGroupCartOutbound(Map<String, CartLineItem> nextCart) {
+    if (!state.groupCartEnabled || _applyingRemoteGroupCart) return;
+    final hotelId = state.hotel?.id;
+    final tableId = state.table?.id;
+    if (hotelId == null || tableId == null) return;
+    final serialized = nextCart.values
+        .map(
+          (e) => {
+            'productId': e.product.id,
+            'qty': e.qty,
+            if (e.variant != null) 'variantName': e.variant!.name,
+            if (e.cookingNote != null && e.cookingNote!.isNotEmpty)
+              'cookingNote': e.cookingNote,
+          },
+        )
+        .toList();
+    RealtimeSocketService.emitTableCartSet(
+      hotelId: hotelId,
+      tableId: tableId,
+      items: serialized,
+    );
   }
 }

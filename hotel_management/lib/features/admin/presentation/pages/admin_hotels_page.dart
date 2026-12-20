@@ -4,6 +4,7 @@ import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
@@ -966,20 +967,42 @@ class _AdminHotelsPageState extends State<AdminHotelsPage> {
                                                       ),
                                                 ),
                                                 PopupMenuButton<String>(
-                                                  onSelected: (action) {
+                                                  onSelected: (action) async {
                                                     if (action == 'DELETE') {
                                                       _confirmDeleteHotel(
                                                         hotel,
                                                       );
                                                     } else {
-                                                      context
-                                                          .read<
-                                                            AdminDashboardCubit
-                                                          >()
-                                                          .updateHotelStatus(
-                                                            hotel.id,
-                                                            action,
-                                                          );
+                                                      final cubit = context.read<
+                                                          AdminDashboardCubit>();
+                                                      if (action == 'SUSPENDED' ||
+                                                          action == 'INACTIVE') {
+                                                        final ok = await AppDialog
+                                                            .showConfirmation(
+                                                          context,
+                                                          title: action ==
+                                                                  'SUSPENDED'
+                                                              ? 'Suspend Hotel?'
+                                                              : 'Deactivate Hotel?',
+                                                          message:
+                                                              'Change "${hotel.name}" status to $action?',
+                                                          confirmLabel:
+                                                              action ==
+                                                                      'SUSPENDED'
+                                                                  ? 'Suspend'
+                                                                  : 'Deactivate',
+                                                          isDestructive: true,
+                                                          icon: Icons
+                                                              .warning_amber_rounded,
+                                                        );
+                                                        if (!ok || !mounted) {
+                                                          return;
+                                                        }
+                                                      }
+                                                      cubit.updateHotelStatus(
+                                                        hotel.id,
+                                                        action,
+                                                      );
                                                     }
                                                   },
                                                   itemBuilder: (ctx) => [

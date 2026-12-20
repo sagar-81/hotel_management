@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:hotel_management/core/services/royal_bill_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/external_launcher.dart';
@@ -13,6 +16,10 @@ class OrderProgressCard extends StatelessWidget {
     required this.order,
     required this.currency,
     required this.onPayNow,
+    this.hotelName,
+    this.upiId,
+    this.upiPayeeName,
+    this.googleReviewUrl,
     this.onAddMoreItems,
     this.onUpdateTip,
     this.onViewBill,
@@ -23,6 +30,10 @@ class OrderProgressCard extends StatelessWidget {
   final CustomerOrder order;
   final String currency;
   final VoidCallback onPayNow;
+  final String? hotelName;
+  final String? upiId;
+  final String? upiPayeeName;
+  final String? googleReviewUrl;
   final VoidCallback? onAddMoreItems;
   final ValueChanged<double>? onUpdateTip;
   final VoidCallback? onViewBill;
@@ -32,6 +43,7 @@ class OrderProgressCard extends StatelessWidget {
     switch (status.toUpperCase()) {
       case 'PLACED':
       case 'PENDING':
+      case 'ACCEPTED':
       case 'CONFIRMED':
         return 0;
       case 'PREPARING':
@@ -40,8 +52,10 @@ class OrderProgressCard extends StatelessWidget {
         return 2;
       case 'SERVED':
       case 'COMPLETED':
-      case 'PAID':
         return 3;
+      case 'PAYMENT_PENDING':
+      case 'PAID':
+        return 4;
       default:
         return 0;
     }
@@ -65,7 +79,9 @@ class OrderProgressCard extends StatelessWidget {
       ('Preparing', Icons.soup_kitchen_rounded),
       ('Ready', Icons.room_service_rounded),
       ('Served', Icons.verified_rounded),
+      ('Payment', Icons.payments_rounded),
     ];
+    final isPaymentPending = status.toUpperCase() == 'PAYMENT_PENDING';
 
     final Gradient cardGradient = isCancelled
         ? const LinearGradient(
@@ -128,6 +144,8 @@ class OrderProgressCard extends StatelessWidget {
                           ? 'Paid & Completed • ₹$total'
                           : isCancelled
                           ? 'Order $status • ₹$total'
+                          : isPaymentPending
+                          ? 'Served • Ready for Payment • ₹$total'
                           : 'Live Status: $status • ₹$total',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w600,
@@ -151,7 +169,11 @@ class OrderProgressCard extends StatelessWidget {
                 minHeight: 8,
                 backgroundColor: Colors.white,
                 valueColor: AlwaysStoppedAnimation<Color>(
-                  isPaid ? AppColors.success : AppColors.primary,
+                  isPaid
+                      ? AppColors.success
+                      : isPaymentPending
+                      ? const Color(0xFFD97706)
+                      : AppColors.primary,
                 ),
               ),
             ),
@@ -168,7 +190,11 @@ class OrderProgressCard extends StatelessWidget {
                         steps[i].$2,
                         size: 20,
                         color: done
-                            ? (isPaid ? AppColors.success : AppColors.primary)
+                            ? (isPaid
+                                  ? AppColors.success
+                                  : isPaymentPending && i == 4
+                                  ? const Color(0xFFD97706)
+                                  : AppColors.primary)
                             : Colors.grey.shade400,
                       ),
                       const SizedBox(height: 2),
@@ -315,6 +341,16 @@ class OrderProgressCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (upiId != null && upiId!.trim().isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _InlineExactUpiQrBox(
+                upiId: upiId!.trim(),
+                hotelName: hotelName ?? 'Hotel',
+                payeeName: upiPayeeName,
+                amount: double.tryParse(total) ?? 0.0,
+                orderNumber: order.orderNumber,
+              ),
+            ],
           ],
           if (!isPaid && !isCancelled) ...[
             if (onUpdateTip != null) ...[
@@ -402,6 +438,16 @@ class OrderProgressCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (upiId != null && upiId!.trim().isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _InlineExactUpiQrBox(
+                upiId: upiId!.trim(),
+                hotelName: hotelName ?? 'Hotel',
+                payeeName: upiPayeeName,
+                amount: double.tryParse(total) ?? 0.0,
+                orderNumber: order.orderNumber,
+              ),
+            ],
           ],
           if (!isCancelled &&
               order.isCompletedOrServed &&
@@ -495,6 +541,34 @@ class OrderProgressCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (isPaid &&
+                googleReviewUrl != null &&
+                googleReviewUrl!.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFB45309),
+                  side: const BorderSide(color: Color(0xFFF59E0B)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () => launchExternalContact(
+                  context,
+                  uriString: googleReviewUrl!.trim(),
+                  displayValue: googleReviewUrl!.trim(),
+                ),
+                icon: const Icon(
+                  Icons.star_rounded,
+                  color: Color(0xFFF59E0B),
+                ),
+                label: const Text(
+                  'Loved our food? Rate Us 5★ on Google',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
           ],
         ],
       ),
@@ -680,6 +754,201 @@ class _AssignedWaiterCard extends StatelessWidget {
                 style: TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InlineExactUpiQrBox extends StatefulWidget {
+  const _InlineExactUpiQrBox({
+    required this.upiId,
+    required this.hotelName,
+    required this.amount,
+    required this.orderNumber,
+    this.payeeName,
+  });
+
+  final String upiId;
+  final String hotelName;
+  final String? payeeName;
+  final double amount;
+  final String orderNumber;
+
+  @override
+  State<_InlineExactUpiQrBox> createState() => _InlineExactUpiQrBoxState();
+}
+
+class _InlineExactUpiQrBoxState extends State<_InlineExactUpiQrBox> {
+  Future<String?>? _qrFuture;
+  String? _lastUrl;
+
+  String? get _upiUrl => RoyalBillService.buildExactUpiPayUrl(
+    upiId: widget.upiId,
+    hotelName: widget.hotelName,
+    payeeName: widget.payeeName,
+    amount: widget.amount,
+    orderNumber: widget.orderNumber,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureFuture();
+  }
+
+  @override
+  void didUpdateWidget(covariant _InlineExactUpiQrBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _ensureFuture();
+  }
+
+  void _ensureFuture() {
+    final url = _upiUrl;
+    if (url != null && url != _lastUrl) {
+      _lastUrl = url;
+      _qrFuture = RoyalBillService.fetchUpiQrSvg(url);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final upiUrl = _upiUrl;
+    if (upiUrl == null) return const SizedBox.shrink();
+    final amtStr = widget.amount.toStringAsFixed(2);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFF10B981).withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        children: [
+          FutureBuilder<String?>(
+            future: _qrFuture,
+            builder: (_, snap) {
+              if (snap.connectionState == ConnectionState.waiting) {
+                return const SizedBox(
+                  width: 92,
+                  height: 92,
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                );
+              }
+              final svg = snap.data;
+              if (svg == null || svg.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                ),
+                child: SvgPicture.string(svg, width: 88, height: 88),
+              );
+            },
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF047857),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '0% FEE • EXACT ₹$amtStr LOCKED',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                const Text(
+                  'Scan with GPay / PhonePe / Paytm',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                    color: Color(0xFF065F46),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'UPI: ${widget.upiId}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF047857),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => launchExternalContact(
+                        context,
+                        uriString: upiUrl,
+                        displayValue: widget.upiId,
+                      ),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                      label: const Text(
+                        'Open UPI App',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: widget.upiId));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('UPI ID copied!')),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_outlined, size: 13),
+                      label: const Text(
+                        'Copy UPI',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

@@ -9,6 +9,7 @@ const {
   Hotel,
   Order,
   OrderItem,
+  Product,
   Waiter,
 } = require('../../../database/models');
 
@@ -47,7 +48,18 @@ class OrderRepository {
     return Order.findAndCountAll({
       where,
       include: [
-        { model: OrderItem, as: 'items' },
+        {
+          model: OrderItem,
+          as: 'items',
+          include: [
+            {
+              model: Product,
+              as: 'product',
+              attributes: ['id', 'preparationTimeMins'],
+              required: false,
+            },
+          ],
+        },
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
         {
           model: Waiter,
@@ -113,7 +125,18 @@ class OrderRepository {
     return Order.findOne({
       where: { id, hotelId },
       include: [
-        { model: OrderItem, as: 'items' },
+        {
+          model: OrderItem,
+          as: 'items',
+          include: [
+            {
+              model: Product,
+              as: 'product',
+              attributes: ['id', 'preparationTimeMins'],
+              required: false,
+            },
+          ],
+        },
         { model: DiningTable, as: 'table', attributes: ['id', 'tableNumber'] },
         {
           model: Waiter,

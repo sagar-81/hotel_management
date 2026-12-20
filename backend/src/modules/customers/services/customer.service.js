@@ -190,6 +190,7 @@ function toPublicHotelSummary(hotel) {
     paymentMode: hotel.paymentMode ?? 'DIRECT_UPI',
     upiId: hotel.upiId ?? null,
     upiPayeeName: hotel.upiPayeeName ?? null,
+    googleReviewUrl: hotel.googleReviewUrl ?? null,
     gstEnabled: Boolean(hotel.gstEnabled),
     gstPercentage: String(hotel.gstPercentage ?? '5.00'),
     platformFeeEnabled: Boolean(hotel.platformFeeEnabled),
@@ -1060,6 +1061,60 @@ class CustomerService {
     }
 
     return updated;
+  }
+
+  async getUpsellSuggestions(hotelId, excludeProductIds = []) {
+    const { Product } = require('../../../database/models');
+    const cleanExclude = Array.isArray(excludeProductIds)
+      ? excludeProductIds.filter(Boolean)
+      : [];
+    const where = {
+      hotelId,
+      isAvailable: true,
+      isOutOfStock: false,
+      ...(cleanExclude.length > 0 ? { id: { [Op.notIn]: cleanExclude } } : {}),
+    };
+
+    const candidates = await Product.findAll({
+      where,
+      order: [
+        ['ratingCount', 'DESC'],
+        ['averageRating', 'DESC'],
+        ['price', 'ASC'],
+      ],
+      limit: 12,
+    });
+
+    const preferredKeywords = [
+      'roti',
+      'naan',
+      'bhakri',
+      'rice',
+      'jeera',
+      'papad',
+      'raita',
+      'lassi',
+      'chaas',
+      'tea',
+      'chai',
+      'coffee',
+      'water',
+      'gulab',
+      'sweet',
+      'salad',
+    ];
+    candidates.sort((a, b) => {
+      const aHit = preferredKeywords.some((k) =>
+        String(a.name || '').toLowerCase().includes(k),
+      );
+      const bHit = preferredKeywords.some((k) =>
+        String(b.name || '').toLowerCase().includes(k),
+      );
+      if (aHit !== bHit) return aHit ? -1 : 1;
+      return Number(b.ratingCount || 0) - Number(a.ratingCount || 0);
+    });
+
+    return candidates.slice(0, 4).map(toPublicProductDto);
   }
 }
 

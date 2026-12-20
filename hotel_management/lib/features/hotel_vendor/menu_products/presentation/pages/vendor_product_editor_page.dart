@@ -11,6 +11,7 @@ import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
 
@@ -700,8 +701,19 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                                   top: -8,
                                   right: -8,
                                   child: InkWell(
-                                    onTap: () =>
-                                        setState(() => _images.removeAt(i)),
+                                    onTap: () async {
+                                      final ok = await AppDialog.showConfirmation(
+                                        context,
+                                        title: 'Remove Photo?',
+                                        message:
+                                            'Remove this photo from the dish?',
+                                        confirmLabel: 'Remove',
+                                        isDestructive: true,
+                                      );
+                                      if (ok && mounted) {
+                                        setState(() => _images.removeAt(i));
+                                      }
+                                    },
                                     child: CircleAvatar(
                                       radius: 13,
                                       backgroundColor:
@@ -759,6 +771,44 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                         controller: _nameLocalCtrl,
                         label: 'Regional Name (Marathi / Hindi, optional)',
                         hintText: 'e.g., पनीर बटर मसाला / व्हेज फ्राइड राईस',
+                      ),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final dish = _nameCtrl.text.trim();
+                            if (dish.isEmpty) {
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text('Enter Dish Name first.'),
+                                ),
+                              );
+                              return;
+                            }
+                            try {
+                              final res = await _api.post<Map<String, dynamic>>(
+                                ApiEndpoints.vendorTranslateDish,
+                                data: {'name': dish},
+                              );
+                              final local = res.data?['data']?['nameLocal']
+                                  ?.toString()
+                                  .trim();
+                              if (local != null && local.isNotEmpty && mounted) {
+                                setState(() => _nameLocalCtrl.text = local);
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(formatErrorMessage(e))),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.translate_rounded, size: 17),
+                          label: const Text('Auto-Fill मराठी / हिंदी'),
+                        ),
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Row(
@@ -1094,8 +1144,19 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                                   assetPath: AppSvgAssets.delete,
                                   size: 28,
                                   tooltip: 'Delete Portion',
-                                  onPressed: () =>
-                                      setState(() => _variants.removeAt(i)),
+                                  onPressed: () async {
+                                    final ok = await AppDialog.showConfirmation(
+                                      context,
+                                      title: 'Delete Portion?',
+                                      message:
+                                          'Remove portion "${v['name'] ?? ''}" from this dish?',
+                                      confirmLabel: 'Delete',
+                                      isDestructive: true,
+                                    );
+                                    if (ok && mounted) {
+                                      setState(() => _variants.removeAt(i));
+                                    }
+                                  },
                                 ),
                               ],
                             ),
@@ -1191,8 +1252,19 @@ class _VendorProductEditorPageState extends State<VendorProductEditorPage> {
                                   assetPath: AppSvgAssets.delete,
                                   size: 28,
                                   tooltip: 'Delete Add-on',
-                                  onPressed: () =>
-                                      setState(() => _addons.removeAt(i)),
+                                  onPressed: () async {
+                                    final ok = await AppDialog.showConfirmation(
+                                      context,
+                                      title: 'Delete Add-on?',
+                                      message:
+                                          'Remove add-on "${a['name'] ?? ''}" from this dish?',
+                                      confirmLabel: 'Delete',
+                                      isDestructive: true,
+                                    );
+                                    if (ok && mounted) {
+                                      setState(() => _addons.removeAt(i));
+                                    }
+                                  },
                                 ),
                               ],
                             ),

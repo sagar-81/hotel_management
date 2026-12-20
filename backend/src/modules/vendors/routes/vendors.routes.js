@@ -24,7 +24,10 @@ const {
   Waiter,
 } = require('../../../database/models');
 const { couponService } = require('../../coupons/coupon.service');
+const { gallaService } = require('../../galla/galla.service');
 const { khataService } = require('../../khata/khata.service');
+const { translateDishToLocal } = require('../../menu/services/dish-translator.service');
+const { staffPayrollService } = require('../../staff-payroll/staff-payroll.service');
 const {
   authenticate,
   authorizeRoles,
@@ -919,6 +922,196 @@ router.post('/khata/settle', requireManagerOrAdmin, async (req, res, next) => {
       req.body,
     );
     sendCreated(res, entry, 'Khata payment recorded successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Daily Galla (Cash Drawer) & Expense Tally
+router.get('/galla', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await gallaService.getDailyGalla(req.tenantId, req.query?.date);
+    sendSuccess(res, data, 'Daily Galla summary retrieved successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/galla/opening', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await gallaService.setOpeningCash(
+      req.tenantId,
+      req.body?.date,
+      req.body?.openingCash,
+    );
+    sendSuccess(res, data, 'Opening cash updated');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/galla/expenses', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await gallaService.addExpense(
+      req.tenantId,
+      req.user?.id ?? null,
+      req.body || {},
+    );
+    sendCreated(res, data, 'Expense recorded successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/galla/expenses/:id', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await gallaService.deleteExpense(req.tenantId, String(req.params.id));
+    sendSuccess(res, data, 'Expense deleted successfully');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/galla/close', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await gallaService.closeDailyGalla(
+      req.tenantId,
+      req.user?.id ?? null,
+      req.body || {},
+    );
+    sendSuccess(res, data, 'Daily Galla closed & tallied');
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Staff Attendance & Advance (Pagar + Uchal)
+router.get('/staff-payroll', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await staffPayrollService.getPayrollSummary(req.tenantId, {
+      month: req.query?.month,
+      date: req.query?.date,
+    });
+    sendSuccess(res, data, 'Staff payroll & attendance retrieved');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/staff-payroll/attendance', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await staffPayrollService.markAttendance(req.tenantId, req.body || {});
+    sendSuccess(res, data, 'Attendance saved');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/staff-payroll/advances', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await staffPayrollService.addAdvance(
+      req.tenantId,
+      req.user?.id ?? null,
+      req.body || {},
+    );
+    sendCreated(res, data, 'Staff advance recorded');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/staff-payroll/salary', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const data = await staffPayrollService.updateMonthlySalary(req.tenantId, req.body || {});
+    sendSuccess(res, data, 'Monthly salary updated');
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Missing Guests WhatsApp Recall & VIP Directory
+router.get('/guests/recall', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const missingDays = Math.max(1, Number.parseInt(req.query?.days, 10) || 30);
+    const orders = await Order.findAll({
+      where: {
+        hotelId: req.tenantId,
+        customerPhone: { [Op.ne]: null },
+      },
+      attributes: ['customerName', 'customerPhone', 'totalAmount', 'status', 'createdAt'],
+      order: [['createdAt', 'DESC']],
+      limit: 1000,
+    });
+
+    const byPhone = new Map();
+    const nowMs = Date.now();
+    for (const o of orders) {
+      const digits = String(o.customerPhone || '').replace(/\D/g, '');
+      if (digits.length < 10) continue;
+      const phone = digits.slice(-10);
+      if (!byPhone.has(phone)) {
+        byPhone.set(phone, {
+          customerPhone: phone,
+          customerName: o.customerName || 'Guest',
+          visitCount: 0,
+          totalSpentCents: 0,
+          lastVisitAt: o.createdAt,
+        });
+      }
+      const bucket = byPhone.get(phone);
+      if (o.customerName && (!bucket.customerName || bucket.customerName === 'Guest')) {
+        bucket.customerName = o.customerName;
+      }
+      bucket.visitCount += 1;
+      if (o.status === 'PAID') {
+        bucket.totalSpentCents += Math.round(Number(o.totalAmount || 0) * 100);
+      }
+      if (new Date(o.createdAt) > new Date(bucket.lastVisitAt)) {
+        bucket.lastVisitAt = o.createdAt;
+      }
+    }
+
+    const guests = Array.from(byPhone.values()).map((g) => {
+      const daysSince = Math.max(
+        0,
+        Math.floor((nowMs - new Date(g.lastVisitAt).getTime()) / (24 * 60 * 60 * 1000)),
+      );
+      return {
+        customerPhone: g.customerPhone,
+        customerName: g.customerName,
+        visitCount: g.visitCount,
+        totalSpent: (g.totalSpentCents / 100).toFixed(2),
+        lastVisitAt: g.lastVisitAt,
+        daysSinceLastVisit: daysSince,
+        isMissing: daysSince >= missingDays,
+        isVip: g.visitCount >= 3,
+      };
+    });
+
+    guests.sort((a, b) => b.daysSinceLastVisit - a.daysSinceLastVisit);
+    sendSuccess(
+      res,
+      {
+        missingThresholdDays: missingDays,
+        summary: {
+          totalGuests: guests.length,
+          missingCount: guests.filter((g) => g.isMissing).length,
+          vipCount: guests.filter((g) => g.isVip).length,
+        },
+        guests,
+      },
+      'Guest recall directory retrieved',
+    );
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Auto Marathi / Hindi Dish Translator
+router.post('/products/translate-local', requireManagerOrAdmin, async (req, res, next) => {
+  try {
+    const result = translateDishToLocal(req.body?.name);
+    sendSuccess(res, result, 'Dish translated to Marathi/Hindi script');
   } catch (error) {
     next(error);
   }

@@ -1,11 +1,15 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/core/constants/app_constants.dart';
+import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/services/voice_alert_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
+import 'package:hotel_management/core/utils/external_launcher.dart';
 import 'package:hotel_management/core/utils/file_downloader.dart';
 import 'package:hotel_management/core/utils/media_url.dart';
 import 'package:hotel_management/core/widgets/app_svg_icon.dart';
@@ -24,6 +28,9 @@ class BillHotelProfile {
     this.currency = 'INR',
     this.gstEnabled = false,
     this.gstPercentage = 0.0,
+    this.upiId,
+    this.upiPayeeName,
+    this.googleReviewUrl,
   });
 
   final String name;
@@ -35,6 +42,11 @@ class BillHotelProfile {
   final String currency;
   final bool gstEnabled;
   final double gstPercentage;
+  final String? upiId;
+  final String? upiPayeeName;
+  final String? googleReviewUrl;
+
+  bool get hasUpi => upiId != null && upiId!.trim().isNotEmpty;
 
   factory BillHotelProfile.fromPublicHotelInfo(PublicHotelInfo hotel) {
     final addr = hotel.fullFormattedAddress.trim();
@@ -53,6 +65,9 @@ class BillHotelProfile {
       currency: hotel.currency,
       gstEnabled: hotel.gstEnabled,
       gstPercentage: hotel.gstPercentage,
+      upiId: hotel.upiId?.trim(),
+      upiPayeeName: hotel.upiPayeeName?.trim(),
+      googleReviewUrl: hotel.googleReviewUrl?.trim(),
     );
   }
 
@@ -85,6 +100,9 @@ class BillHotelProfile {
       gstEnabled: json['gstEnabled'] == true,
       gstPercentage:
           double.tryParse(json['gstPercentage']?.toString() ?? '0') ?? 0.0,
+      upiId: json['upiId']?.toString().trim(),
+      upiPayeeName: json['upiPayeeName']?.toString().trim(),
+      googleReviewUrl: json['googleReviewUrl']?.toString().trim(),
     );
   }
 }
@@ -298,6 +316,51 @@ class RoyalBillService {
     return cleaned.isEmpty ? 'bill' : cleaned.replaceAll(RegExp(r'^-+|-+$'), '');
   }
 
+  static String? buildExactUpiPayUrl({
+    required String? upiId,
+    required String hotelName,
+    String? payeeName,
+    required double amount,
+    required String orderNumber,
+  }) {
+    final cleanUpi = upiId?.trim() ?? '';
+    if (cleanUpi.isEmpty || amount <= 0) return null;
+    final cleanPayee =
+        (payeeName != null && payeeName.trim().isNotEmpty)
+            ? payeeName.trim()
+            : hotelName.trim();
+    final pn = Uri.encodeComponent(cleanPayee);
+    final am = amount.toStringAsFixed(2);
+    final tn = Uri.encodeComponent('Order $orderNumber');
+    return 'upi://pay?pa=$cleanUpi&pn=$pn&am=$am&cu=INR&tn=$tn';
+  }
+
+  static Future<String?> fetchUpiQrSvg(String upiUrl) async {
+    try {
+      if (!sl.isRegistered<ApiClient>()) return null;
+      final res = await sl<ApiClient>().get<Map<String, dynamic>>(
+        '/public/upi-qr',
+        queryParameters: {'data': upiUrl},
+      );
+      final svg = res.data?['data']?['svg']?.toString();
+      return (svg != null && svg.isNotEmpty) ? svg : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool shouldShowBillUpiQr(
+    BillHotelProfile hotel,
+    BillOrderData order,
+  ) {
+    final st = order.status.toUpperCase();
+    return hotel.hasUpi &&
+        !order.isPaid &&
+        st != 'CANCELLED' &&
+        st != 'REJECTED' &&
+        order.totalAmount > 0;
+  }
+
   /// Opens the interactive "Raja Letter Type" Royal Hotel Bill modal.
   static Future<void> showBillDialog(
     BuildContext context, {
@@ -365,6 +428,9 @@ class RoyalBillService {
       currency: hotel.currency,
       gstEnabled: hotel.gstEnabled,
       gstPercentage: hotel.gstPercentage,
+      upiId: hotel.upiId,
+      upiPayeeName: hotel.upiPayeeName,
+      googleReviewUrl: hotel.googleReviewUrl,
     );
   }
 
@@ -375,8 +441,26 @@ class RoyalBillService {
     required BillHotelProfile hotel,
     required BillOrderData order,
   }) async {
-    final offlineHotel = await _embedImagesForOffline(hotel);
-    final html = buildRoyalLetterheadHtml(hotel: offlineHotel, order: order);
+    final upiUrl = shouldShowBillUpiQr(hotel, order)
+        ? buildExactUpiPayUrl(
+            upiId: hotel.upiId,
+            hotelName: hotel.name,
+            payeeName: hotel.upiPayeeName,
+            amount: order.totalAmount,
+            orderNumber: order.orderNumber,
+          )
+        : null;
+    final results = await Future.wait<dynamic>([
+      _embedImagesForOffline(hotel),
+      if (upiUrl != null) fetchUpiQrSvg(upiUrl),
+    ]);
+    final offlineHotel = results[0] as BillHotelProfile;
+    final upiQrSvg = results.length > 1 ? results[1] as String? : null;
+    final html = buildRoyalLetterheadHtml(
+      hotel: offlineHotel,
+      order: order,
+      upiQrSvg: upiQrSvg,
+    );
     final hotelSlug = _sanitizeFilenamePart(offlineHotel.name.toLowerCase());
     final orderSlug = _sanitizeFilenamePart(order.orderNumber);
     final status = await downloadTextFile(
@@ -398,6 +482,7 @@ class RoyalBillService {
   static String buildRoyalLetterheadHtml({
     required BillHotelProfile hotel,
     required BillOrderData order,
+    String? upiQrSvg,
   }) {
     final sym = _currencySymbol(hotel.currency);
     final formattedDate = formatOrderDateTime(order.timestamp);
@@ -682,6 +767,43 @@ class RoyalBillService {
     font-weight: 700;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
+  .upi-box {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #fff;
+    border: 1.5px solid #d97706;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .upi-qr svg {
+    width: 112px;
+    height: 112px;
+    display: block;
+  }
+  .upi-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: #6b1d2f;
+  }
+  .upi-sub {
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: #374151;
+  }
+  .upi-pill {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #047857;
+    font-size: 11px;
+    font-weight: 800;
+  }
   .footer {
     margin-top: 22px;
     padding-top: 12px;
@@ -774,6 +896,17 @@ class RoyalBillService {
       </div>
 
       $splitNote
+
+      ${shouldShowBillUpiQr(hotel, order) && upiQrSvg != null && upiQrSvg.trim().isNotEmpty ? '''
+      <div class="upi-box">
+        <div class="upi-qr">$upiQrSvg</div>
+        <div>
+          <div class="upi-title">Scan &amp; Pay Exact $sym${_fmtMoney(order.totalAmount)}</div>
+          <div class="upi-sub">PhonePe / GPay / Paytm • Amount is auto-locked</div>
+          <div class="upi-sub"><strong>UPI ID:</strong> ${_escapeHtml(hotel.upiId!)}</div>
+          <span class="upi-pill">0% Commission • Direct to Hotel</span>
+        </div>
+      </div>''' : ''}
 
       <div class="footer">
         <strong>Atithi Devo Bhava • Thank you for dining with ${_escapeHtml(hotel.name)}!</strong>
@@ -1411,6 +1544,17 @@ class _RoyalBillDialog extends StatelessWidget {
                                       ),
                                     ),
                                   ],
+                                  if (RoyalBillService.shouldShowBillUpiQr(
+                                    hotel,
+                                    order,
+                                  )) ...[
+                                    const SizedBox(height: 10),
+                                    _BillExactUpiQrCard(
+                                      hotel: hotel,
+                                      order: order,
+                                      currencySymbol: sym,
+                                    ),
+                                  ],
                                   const SizedBox(height: 12),
                                   const Divider(
                                     height: 1,
@@ -1468,6 +1612,26 @@ class _RoyalBillDialog extends StatelessWidget {
                       onPressed: () => Navigator.of(context).pop(),
                       child: const Text('Close'),
                     ),
+                    if (order.isPaid &&
+                        hotel.googleReviewUrl != null &&
+                        hotel.googleReviewUrl!.trim().isNotEmpty)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFB45309),
+                          side: const BorderSide(color: Color(0xFFF59E0B)),
+                        ),
+                        onPressed: () => launchExternalContact(
+                          context,
+                          uriString: hotel.googleReviewUrl!.trim(),
+                          displayValue: hotel.googleReviewUrl!.trim(),
+                        ),
+                        icon: const Icon(
+                          Icons.star_rounded,
+                          size: 18,
+                          color: Color(0xFFF59E0B),
+                        ),
+                        label: const Text('Rate 5★ on Google'),
+                      ),
                     OutlinedButton.icon(
                       onPressed: () => VoiceAlertService.printCurrentPage(),
                       icon: const AppSvgIcon(
@@ -1655,4 +1819,200 @@ class _RoyalCornerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _BillExactUpiQrCard extends StatefulWidget {
+  const _BillExactUpiQrCard({
+    required this.hotel,
+    required this.order,
+    required this.currencySymbol,
+  });
+
+  final BillHotelProfile hotel;
+  final BillOrderData order;
+  final String currencySymbol;
+
+  @override
+  State<_BillExactUpiQrCard> createState() => _BillExactUpiQrCardState();
+}
+
+class _BillExactUpiQrCardState extends State<_BillExactUpiQrCard> {
+  Future<String?>? _qrFuture;
+  String? _lastUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureFuture();
+  }
+
+  @override
+  void didUpdateWidget(covariant _BillExactUpiQrCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _ensureFuture();
+  }
+
+  String? get _upiUrl => RoyalBillService.buildExactUpiPayUrl(
+    upiId: widget.hotel.upiId,
+    hotelName: widget.hotel.name,
+    payeeName: widget.hotel.upiPayeeName,
+    amount: widget.order.totalAmount,
+    orderNumber: widget.order.orderNumber,
+  );
+
+  void _ensureFuture() {
+    final nextUrl = _upiUrl;
+    if (nextUrl != null && nextUrl != _lastUrl) {
+      _lastUrl = nextUrl;
+      _qrFuture = RoyalBillService.fetchUpiQrSvg(nextUrl);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final upiUrl = _upiUrl;
+    final upiId = widget.hotel.upiId?.trim() ?? '';
+    if (upiUrl == null || upiId.isEmpty) return const SizedBox.shrink();
+    final amtText = RoyalBillService._fmtMoney(widget.order.totalAmount);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: RoyalBillService._royalGold,
+          width: 1.4,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          FutureBuilder<String?>(
+            future: _qrFuture,
+            builder: (_, snap) {
+              if (snap.connectionState == ConnectionState.waiting) {
+                return const SizedBox(
+                  width: 96,
+                  height: 96,
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                );
+              }
+              final svg = snap.data;
+              if (svg == null || svg.isEmpty) {
+                return Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.qr_code_2_rounded,
+                    size: 48,
+                    color: RoyalBillService._royalBurgundy,
+                  ),
+                );
+              }
+              return Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: SvgPicture.string(svg, width: 92, height: 92),
+              );
+            },
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Scan & Pay Exact ${widget.currencySymbol}$amtText',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13,
+                    color: RoyalBillService._royalBurgundy,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Locked amount in GPay / PhonePe / Paytm • 0% Fee',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey.shade700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SelectableText(
+                  'UPI: $upiId',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => launchExternalContact(
+                        context,
+                        uriString: upiUrl,
+                        displayValue: upiId,
+                      ),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                      label: const Text(
+                        'Pay App',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: upiId));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('UPI ID copied!')),
+                        );
+                      },
+                      icon: const Icon(Icons.copy_outlined, size: 13),
+                      label: const Text(
+                        'Copy UPI',
+                        style: TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

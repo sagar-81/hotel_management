@@ -161,6 +161,11 @@ Hotel.init(
       allowNull: true,
       field: 'upi_payee_name',
     },
+    googleReviewUrl: {
+      type: DataTypes.STRING(512),
+      allowNull: true,
+      field: 'google_review_url',
+    },
     paymentMode: {
       type: DataTypes.ENUM('DIRECT_UPI', 'RAZORPAY'),
       allowNull: false,

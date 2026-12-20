@@ -65,9 +65,14 @@ class ApiAuthRemoteDataSource implements AuthRemoteDataSource {
       UserRole.customer => ApiEndpoints.login,
     };
 
+    final cleanId = email.trim();
     final response = await _apiClient.post<Map<String, dynamic>>(
       endpoint,
-      data: {'email': email.trim(), 'password': password},
+      data: {
+        'email': cleanId,
+        'identifier': cleanId,
+        'password': password,
+      },
     );
     final data = response.data?['data'] as Map<String, dynamic>? ?? {};
     final userJson = data['user'] as Map<String, dynamic>? ?? {};

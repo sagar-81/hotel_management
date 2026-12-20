@@ -27,23 +27,9 @@ class AuthService {
   }
 
   async loginWithRole(input, expectedRole, metadata = {}) {
-    const user = await this.repo.findUserByEmail(input.email);
-    if (!user) {
-      throw new UnauthorizedError('Invalid email or password');
-    }
-
-    const isPasswordValid = await verifyPassword(
-      user.passwordHash,
-      input.password,
-    );
-    if (!isPasswordValid) {
-      throw new UnauthorizedError('Invalid email or password');
-    }
-
-    if (!user.isActive) {
-      throw new ForbiddenError('Account is deactivated');
-    }
-
+    const rawIdentifier = String(
+      input.identifier || input.email || input.phone || '',
+    ).trim();
     const staffRoles = [
       UserRole.HOTEL_VENDOR,
       UserRole.WAITER,
@@ -51,8 +37,48 @@ class AuthService {
     ];
     const allowedRoles =
       expectedRole === UserRole.HOTEL_VENDOR ? staffRoles : [expectedRole];
-    if (!allowedRoles.includes(user.role)) {
-      throw new ForbiddenError('Access denied for this login portal');
+
+    let user = null;
+    if (rawIdentifier.includes('@')) {
+      user = await this.repo.findUserByEmail(rawIdentifier.toLowerCase());
+      if (!user) {
+        throw new UnauthorizedError('Invalid email/mobile number or password');
+      }
+      if (!allowedRoles.includes(user.role)) {
+        throw new ForbiddenError('Access denied for this login portal');
+      }
+    } else {
+      const candidates = typeof this.repo.findUsersByPhone === 'function'
+        ? await this.repo.findUsersByPhone(rawIdentifier)
+        : [];
+      if (candidates.length === 0) {
+        throw new UnauthorizedError('Invalid email/mobile number or password');
+      }
+      const roleMatched = candidates.filter((u) => allowedRoles.includes(u.role));
+      if (roleMatched.length === 0) {
+        throw new ForbiddenError('Access denied for this login portal');
+      }
+      for (const candidate of roleMatched) {
+        if (await verifyPassword(candidate.passwordHash, input.password)) {
+          user = candidate;
+          break;
+        }
+      }
+      if (!user) {
+        throw new UnauthorizedError('Invalid email/mobile number or password');
+      }
+    }
+
+    const isPasswordValid = await verifyPassword(
+      user.passwordHash,
+      input.password,
+    );
+    if (!isPasswordValid) {
+      throw new UnauthorizedError('Invalid email/mobile number or password');
+    }
+
+    if (!user.isActive) {
+      throw new ForbiddenError('Account is deactivated');
     }
 
     const hotelId = await this.resolveHotelContext(user.id, user.role);

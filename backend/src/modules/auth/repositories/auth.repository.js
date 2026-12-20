@@ -6,6 +6,28 @@ class AuthRepository {
     return User.findOne({ where: { email } });
   }
 
+  async findUsersByPhone(rawPhone) {
+    const clean = String(rawPhone || '').trim();
+    const digits = clean.replace(/\D/g, '');
+    if (digits.length < 10) return [];
+    const last10 = digits.slice(-10);
+    return User.findAll({
+      where: {
+        [Op.or]: [
+          { phone: clean },
+          { phone: digits },
+          { phone: last10 },
+          { phone: `+91${last10}` },
+          { phone: { [Op.like]: `%${last10}` } },
+        ],
+      },
+      order: [
+        ['isActive', 'DESC'],
+        ['createdAt', 'ASC'],
+      ],
+    });
+  }
+
   async findUserById(id) {
     return User.findByPk(id);
   }

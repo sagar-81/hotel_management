@@ -11,14 +11,32 @@ abstract final class AppDialog {
     String confirmLabel = 'Confirm',
     String cancelLabel = 'Cancel',
     bool isDestructive = false,
+    IconData? icon,
   }) async {
+    final accent = isDestructive ? AppColors.error : AppColors.primary;
+    final resolvedIcon = icon ??
+        (isDestructive
+            ? Icons.delete_outline_rounded
+            : Icons.help_outline_rounded);
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(title),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        icon: CircleAvatar(
+          radius: 24,
+          backgroundColor: accent.withValues(alpha: 0.12),
+          child: Icon(resolvedIcon, color: accent, size: 26),
+        ),
+        title: Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 400),
-          child: Text(message),
+          child: Text(message, textAlign: TextAlign.center),
         ),
         actionsPadding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -26,19 +44,19 @@ abstract final class AppDialog {
           AppSpacing.lg,
           AppSpacing.md,
         ),
+        actionsAlignment: MainAxisAlignment.center,
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(cancelLabel),
           ),
+          const SizedBox(width: 8),
           ElevatedButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: isDestructive
-                ? ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.error,
-                    foregroundColor: Colors.white,
-                  )
-                : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: Colors.white,
+            ),
             child: Text(confirmLabel),
           ),
         ],

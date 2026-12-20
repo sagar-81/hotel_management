@@ -8,6 +8,7 @@ import 'package:hotel_management/core/localization/app_localizations.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/royal_bill_service.dart';
+import 'package:hotel_management/core/services/voice_order_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/external_launcher.dart';
@@ -15,6 +16,7 @@ import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/app_brand_icon.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
@@ -30,6 +32,7 @@ import 'package:hotel_management/features/customer/hotel_menu/presentation/bloc/
 import 'package:hotel_management/features/customer/hotel_menu/presentation/pages/hotel_detail_page.dart';
 import 'package:hotel_management/features/customer/hotel_menu/presentation/widgets/order_progress_card.dart';
 import 'package:hotel_management/features/customer/hotel_menu/presentation/widgets/product_detail_sheet.dart';
+import 'package:hotel_management/features/customer/hotel_menu/presentation/widgets/royal_menu_card_sheet.dart';
 
 /// Public QR table menu & checkout page powered by [HotelMenuCubit] and typed
 /// domain models. No direct API calls or raw JSON key lookups in the UI.
@@ -274,6 +277,66 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     );
   }
 
+  Future<void> _handleBackNavigation(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    HotelMenuState state,
+  ) async {
+    if (state.activeSection != HotelMenuSection.menu) {
+      cubit.selectSection(HotelMenuSection.menu);
+      return;
+    }
+    if (state.searchQuery.trim().isNotEmpty || state.activeFilterCount > 0) {
+      _searchCtrl.clear();
+      cubit.clearSearchAndFilters();
+      return;
+    }
+    final hotelName = state.hotel?.name ?? 'Hotel Menu';
+    final msg = state.cartCount > 0
+        ? 'You have ${state.cartCount} item(s) in your cart. Do you want to exit?'
+        : 'Do you want to exit $hotelName?';
+    final shouldExit = await AppDialog.showConfirmation(
+      context,
+      title: 'Exit $hotelName?',
+      message: msg,
+      confirmLabel: 'Exit',
+      cancelLabel: 'Stay',
+      isDestructive: true,
+      icon: Icons.exit_to_app_rounded,
+    );
+    if (!shouldExit || !context.mounted) return;
+    if (widget.isGuestMode) {
+      widget.onNavigate(AppRoutes.login);
+    } else if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else {
+      await SystemNavigator.pop();
+    }
+  }
+
+  void _openRoyalMenuCard(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    HotelMenuState state,
+    PublicHotelInfo hotel,
+    String currency,
+  ) {
+    final currencySymbol = currency.toUpperCase() == 'INR' ? '₹' : '$currency ';
+    showDialog<void>(
+      context: context,
+      builder: (_) => BlocProvider<HotelMenuCubit>.value(
+        value: cubit,
+        child: RoyalMenuCardDialog(
+          hotel: hotel,
+          currencySymbol: currencySymbol,
+          onTapProduct: (p) => _openProductDetail(p, cubit.state),
+          onAddWithVariants: (p) =>
+              _showPortionPickerSheet(p, cubit, currencySymbol),
+        ),
+      ),
+    );
+  }
+
   void _openProductDetail(MenuProduct product, HotelMenuState state) {
     final hotel = state.hotel;
     final cubit = context.read<HotelMenuCubit>();
@@ -357,7 +420,13 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     required String totalAmount,
   }) async {
     final upiId = hotel.upiId?.trim() ?? '';
-    if (hotel.paymentMode == 'DIRECT_UPI' && upiId.isNotEmpty) {
+    final parsedAmt = double.tryParse(totalAmount) ?? 0.0;
+    final formattedAmt = parsedAmt > 0
+        ? parsedAmt.toStringAsFixed(2)
+        : totalAmount;
+    if (upiId.isNotEmpty &&
+        (hotel.paymentMode == 'DIRECT_UPI' ||
+            hotel.paymentMode != 'RAZORPAY')) {
       final payee = Uri.encodeComponent(
         (hotel.upiPayeeName?.trim().isNotEmpty == true)
             ? hotel.upiPayeeName!
@@ -365,7 +434,7 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
       );
       final note = Uri.encodeComponent('Order $orderNumber');
       final upiUrl =
-          'upi://pay?pa=$upiId&pn=$payee&am=$totalAmount&cu=INR&tn=$note';
+          'upi://pay?pa=$upiId&pn=$payee&am=$formattedAmt&cu=INR&tn=$note';
       final cubit = context.read<HotelMenuCubit>();
       final qrSvgFuture = cubit.fetchUpiQrSvg(upiUrl);
 
@@ -379,8 +448,28 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFA7F3D0)),
+                    ),
+                    child: Text(
+                      'Exact Amount Locked: ₹$formattedAmt • 0% Commission',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF047857),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Text(
-                    'Pay ₹$totalAmount directly to ${hotel.name} via Google Pay / PhonePe / Paytm',
+                    'Pay ₹$formattedAmt directly to ${hotel.name} via Google Pay / PhonePe / Paytm',
                     textAlign: TextAlign.center,
                     style: Theme.of(ctx).textTheme.bodySmall,
                   ),
@@ -619,69 +708,81 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
             : null;
         final bottomBar = _buildStickyBottomBar(context, cubit, state);
 
-        if (!widget.isGuestMode) {
-          return Scaffold(
-            backgroundColor: Colors.transparent,
-            floatingActionButton: floatingBtn,
-            bottomNavigationBar: bottomBar,
-            body: content,
-          );
-        }
-        return Scaffold(
-          floatingActionButton: floatingBtn,
-          bottomNavigationBar: bottomBar,
-          appBar: AppBar(
-            foregroundColor: Colors.white,
-            flexibleSpace: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF0F172A),
-                    Color(0xFF1E3A8A),
-                    Color(0xFF1D4ED8),
-                  ],
-                ),
-              ),
-            ),
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_rounded),
-              tooltip: 'Back to Scanner',
-              onPressed: () => widget.onNavigate(AppRoutes.login),
-            ),
-            title: InkWell(
-              onTap: state.hotel == null
-                  ? null
-                  : () =>
-                        _openHotelDetail(state.hotel!, state.table, state.faqs),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      state.hotel?.name ?? 'Hotel Menu',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
+        final Widget scaffold = !widget.isGuestMode
+            ? Scaffold(
+                backgroundColor: Colors.transparent,
+                floatingActionButton: floatingBtn,
+                bottomNavigationBar: bottomBar,
+                body: content,
+              )
+            : Scaffold(
+                floatingActionButton: floatingBtn,
+                bottomNavigationBar: bottomBar,
+                appBar: AppBar(
+                  foregroundColor: Colors.white,
+                  flexibleSpace: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF0F172A),
+                          Color(0xFF1E3A8A),
+                          Color(0xFF1D4ED8),
+                        ],
                       ),
                     ),
                   ),
-                  if (state.hotel != null)
-                    const Icon(
-                      Icons.info_outline_rounded,
-                      color: Colors.white70,
-                      size: 18,
+                  leading: IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    tooltip: 'Back',
+                    onPressed: () =>
+                        _handleBackNavigation(context, cubit, state),
+                  ),
+                  title: InkWell(
+                    onTap: state.hotel == null
+                        ? null
+                        : () => _openHotelDetail(
+                            state.hotel!,
+                            state.table,
+                            state.faqs,
+                          ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            state.hotel?.name ?? 'Hotel Menu',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (state.hotel != null)
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            color: Colors.white70,
+                            size: 18,
+                          ),
+                      ],
                     ),
-                ],
-              ),
-            ),
-            actions: const [
-              LanguageSwitcher(),
-              SizedBox(width: AppSpacing.xs),
-            ],
-          ),
-          body: content,
+                  ),
+                  actions: const [
+                    LanguageSwitcher(),
+                    SizedBox(width: AppSpacing.xs),
+                  ],
+                ),
+                body: content,
+              );
+
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            _handleBackNavigation(context, cubit, state);
+          },
+          child: scaffold,
         );
       },
     );
@@ -817,92 +918,144 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                         );
                       },
                     ),
-                    if (state.activeOrder != null ||
-                        state.hotelHistory.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          if (state.activeOrder != null) ...[
-                            ChoiceChip(
-                              avatar: const Icon(
-                                Icons.restaurant_menu_rounded,
-                                size: 17,
-                              ),
-                              label: Text('Menu (${state.products.length})'),
-                              selected:
-                                  state.activeSection == HotelMenuSection.menu,
-                              onSelected: (_) =>
-                                  cubit.selectSection(HotelMenuSection.menu),
+                    const SizedBox(height: AppSpacing.sm),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ActionChip(
+                          avatar: const AppSvgIcon(
+                            assetPath: AppSvgAssets.navMenu,
+                            size: 18,
+                            withShadow: false,
+                          ),
+                          backgroundColor: const Color(0xFF6B1D2F),
+                          side: const BorderSide(
+                            color: Color(0xFFB45309),
+                            width: 1.2,
+                          ),
+                          label: const Text(
+                            'See Menu Card',
+                            style: TextStyle(
+                              fontFamily: 'Georgia',
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFFEF3C7),
                             ),
-                            ChoiceChip(
-                              avatar: const Icon(
-                                Icons.receipt_long_rounded,
-                                size: 17,
-                              ),
-                              label: Text(
-                                'Current Order (${state.activeOrder!.status})',
-                              ),
-                              selected:
-                                  state.activeSection ==
-                                  HotelMenuSection.currentOrder,
-                              onSelected: (_) => cubit.selectSection(
+                          ),
+                          onPressed: () => _openRoyalMenuCard(
+                            context,
+                            cubit,
+                            state,
+                            hotel,
+                            currency,
+                          ),
+                        ),
+                        if (state.activeOrder != null) ...[
+                          ChoiceChip(
+                            avatar: const AppSvgIcon(
+                              assetPath: AppSvgAssets.navMenu,
+                              size: 17,
+                              withShadow: false,
+                            ),
+                            label: Text('Menu (${state.products.length})'),
+                            selected:
+                                state.activeSection == HotelMenuSection.menu,
+                            onSelected: (_) =>
+                                cubit.selectSection(HotelMenuSection.menu),
+                          ),
+                          ChoiceChip(
+                            avatar: const AppSvgIcon(
+                              assetPath: AppSvgAssets.navOrders,
+                              size: 17,
+                              withShadow: false,
+                            ),
+                            label: Text(
+                              'Current Order (${state.activeOrder!.status})',
+                            ),
+                            selected:
+                                state.activeSection ==
                                 HotelMenuSection.currentOrder,
-                              ),
+                            onSelected: (_) => cubit.selectSection(
+                              HotelMenuSection.currentOrder,
                             ),
-                          ],
-                          if (state.hotelHistory.isNotEmpty)
-                            ActionChip(
-                              avatar: const Icon(
-                                Icons.history_rounded,
-                                size: 17,
+                          ),
+                        ],
+                        if (state.hotelHistory.isNotEmpty)
+                          ActionChip(
+                            avatar: const AppSvgIcon(
+                              assetPath: AppSvgAssets.navOrders,
+                              size: 17,
+                              withShadow: false,
+                            ),
+                            backgroundColor: const Color(0xFFEFF6FF),
+                            side: BorderSide(
+                              color: AppColors.primary.withValues(alpha: 0.3),
+                            ),
+                            label: Text(
+                              'Past Orders (${state.hotelHistory.length})',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
                                 color: Color(0xFF1E3A8A),
                               ),
-                              backgroundColor: const Color(0xFFEFF6FF),
-                              side: BorderSide(
-                                color: AppColors.primary.withValues(alpha: 0.3),
-                              ),
-                              label: Text(
-                                'Past Orders (${state.hotelHistory.length})',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF1E3A8A),
-                                ),
-                              ),
-                              onPressed: () => _openPastOrdersSheet(
-                                context,
-                                cubit,
-                                state,
-                                hotel,
-                                currency,
+                            ),
+                            onPressed: () => _openPastOrdersSheet(
+                              context,
+                              cubit,
+                              state,
+                              hotel,
+                              currency,
+                            ),
+                          ),
+                        ActionChip(
+                          avatar: const AppSvgIcon(
+                            assetPath: AppSvgAssets.navPayments,
+                            size: 17,
+                            withShadow: false,
+                          ),
+                          backgroundColor: const Color(0xFFFFFBEB),
+                          side: const BorderSide(color: Color(0xFFFCD34D)),
+                          label: const Text(
+                            'Khata / Udhar',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF92400E),
+                            ),
+                          ),
+                          onPressed: () =>
+                              _openCustomerKhataSheet(context, hotel),
+                        ),
+                        if (state.table != null)
+                          FilterChip(
+                            avatar: Icon(
+                              Icons.groups_rounded,
+                              size: 17,
+                              color: state.groupCartEnabled
+                                  ? Colors.white
+                                  : const Color(0xFF047857),
+                            ),
+                            selected: state.groupCartEnabled,
+                            selectedColor: const Color(0xFF059669),
+                            backgroundColor: const Color(0xFFECFDF5),
+                            side: BorderSide(
+                              color: const Color(
+                                0xFF10B981,
+                              ).withValues(alpha: 0.45),
+                            ),
+                            label: Text(
+                              state.groupCartEnabled
+                                  ? 'Group Cart LIVE'
+                                  : 'Group Table Cart',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: state.groupCartEnabled
+                                    ? Colors.white
+                                    : const Color(0xFF065F46),
                               ),
                             ),
-                          ActionChip(
-                              avatar: const Icon(
-                                Icons.menu_book_rounded,
-                                size: 17,
-                                color: Color(0xFF92400E),
-                              ),
-                              backgroundColor: const Color(0xFFFFFBEB),
-                              side: const BorderSide(
-                                color: Color(0xFFFCD34D),
-                              ),
-                              label: const Text(
-                                'Khata / Udhar',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF92400E),
-                                ),
-                              ),
-                              onPressed: () => _openCustomerKhataSheet(
-                                context,
-                                hotel,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
+                            onSelected: (_) => cubit.toggleGroupCart(),
+                          ),
+                      ],
+                    ),
                     if (state.addingToActiveOrder &&
                         state.activeOrder != null) ...[
                       const SizedBox(height: AppSpacing.sm),
@@ -946,6 +1099,10 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                       OrderProgressCard(
                         order: state.activeOrder!,
                         currency: currency,
+                        hotelName: hotel.name,
+                        upiId: hotel.upiId,
+                        upiPayeeName: hotel.upiPayeeName,
+                        googleReviewUrl: hotel.googleReviewUrl,
                         onPayNow: () => _payOrder(
                           hotel: hotel,
                           orderId: state.activeOrder!.id,
@@ -1722,13 +1879,12 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     bool loading = false;
     bool initialized = false;
 
-    Future<void> fetchKhata(
-      void Function(VoidCallback) setSheetState,
-    ) async {
+    Future<void> fetchKhata(void Function(VoidCallback) setSheetState) async {
       final phone = phoneCtrl.text.trim();
       if (phone.length < 10) {
         setSheetState(() {
-          errorMsg = 'Enter your 10-digit mobile number to view your Udhar / Khata ledger.';
+          errorMsg =
+              'Enter your 10-digit mobile number to view your Udhar / Khata ledger.';
           khataData = null;
         });
         return;
@@ -1771,10 +1927,8 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           final entries = (khataData?['entries'] as List<dynamic>? ?? [])
               .whereType<Map<String, dynamic>>()
               .toList();
-          final pending =
-              summary['pendingBalance']?.toString() ?? '0.00';
-          final totalCredit =
-              summary['totalCredit']?.toString() ?? '0.00';
+          final pending = summary['pendingBalance']?.toString() ?? '0.00';
+          final totalCredit = summary['totalCredit']?.toString() ?? '0.00';
           final totalPaid = summary['totalPaid']?.toString() ?? '0.00';
 
           return Container(
@@ -1850,195 +2004,184 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                   child: loading
                       ? const Center(child: CircularProgressIndicator())
                       : errorMsg != null
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Text(
-                                  errorMsg!,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: AppColors.error),
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Text(
+                              errorMsg!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.error),
+                            ),
+                          ),
+                        )
+                      : khataData == null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              'Enter your mobile number to view your pending Udhar, bill history, dates, and payments at ${hotel.name}.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                          ),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF92400E),
+                                    Color(0xFFD97706),
+                                  ],
                                 ),
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                            )
-                          : khataData == null
-                              ? Center(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(24),
-                                    child: Text(
-                                      'Enter your mobile number to view your pending Udhar, bill history, dates, and payments at ${hotel.name}.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        color: AppColors.textSecondary,
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'PENDING UDHAR BALANCE',
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                        ),
                                       ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '₹$pending',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        'Total Billed: ₹$totalCredit',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        'Paid: ₹$totalPaid',
+                                        style: const TextStyle(
+                                          color: Color(0xFFD1FAE5),
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            if (entries.isEmpty)
+                              Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Text(
+                                    'No Udhar / Khata entries found for this mobile number.',
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
                                     ),
                                   ),
-                                )
-                              : ListView(
-                                  padding: const EdgeInsets.all(16),
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(14),
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [
-                                            Color(0xFF92400E),
-                                            Color(0xFFD97706),
-                                          ],
+                                ),
+                              )
+                            else
+                              ...entries.map((entry) {
+                                final isDebit = entry['entryType'] == 'DEBIT';
+                                final orderObj =
+                                    entry['order'] as Map<String, dynamic>?;
+                                final billNo = orderObj?['orderNumber']
+                                    ?.toString();
+                                final ts = extractOrderTimestamp(entry);
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: AppCard(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          isDebit
+                                              ? Icons.arrow_upward_rounded
+                                              : Icons.check_circle_rounded,
+                                          color: isDebit
+                                              ? const Color(0xFFB45309)
+                                              : AppColors.success,
                                         ),
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Column(
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              const Text(
-                                                'PENDING UDHAR BALANCE',
-                                                style: TextStyle(
-                                                  color: Colors.white70,
-                                                  fontSize: 11,
+                                              Text(
+                                                isDebit
+                                                    ? 'Udhar Bill${billNo != null ? ' • #$billNo' : ''}'
+                                                    : 'Payment Received (${entry['paymentMethod'] ?? 'CASH'})',
+                                                style: const TextStyle(
                                                   fontWeight: FontWeight.w800,
                                                 ),
                                               ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                '₹$pending',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 24,
-                                                  fontWeight: FontWeight.w900,
+                                              if (ts != null) ...[
+                                                const SizedBox(height: 3),
+                                                OrderDateTimeBadge(
+                                                  timestamp: ts,
+                                                  compact: true,
                                                 ),
-                                              ),
-                                            ],
-                                          ),
-                                          Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.end,
-                                            children: [
-                                              Text(
-                                                'Total Billed: ₹$totalCredit',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                'Paid: ₹$totalPaid',
-                                                style: const TextStyle(
-                                                  color: Color(0xFFD1FAE5),
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    if (entries.isEmpty)
-                                      Center(
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(20),
-                                          child: Text(
-                                            'No Udhar / Khata entries found for this mobile number.',
-                                            style: TextStyle(
-                                              color: AppColors.textSecondary,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      ...entries.map((entry) {
-                                        final isDebit =
-                                            entry['entryType'] == 'DEBIT';
-                                        final orderObj =
-                                            entry['order']
-                                                as Map<String, dynamic>?;
-                                        final billNo =
-                                            orderObj?['orderNumber']
-                                                ?.toString();
-                                        final ts = extractOrderTimestamp(entry);
-                                        return Padding(
-                                          padding: const EdgeInsets.only(
-                                            bottom: 8,
-                                          ),
-                                          child: AppCard(
-                                            padding: const EdgeInsets.all(12),
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  isDebit
-                                                      ? Icons.arrow_upward_rounded
-                                                      : Icons.check_circle_rounded,
-                                                  color: isDebit
-                                                      ? const Color(0xFFB45309)
-                                                      : AppColors.success,
-                                                ),
-                                                const SizedBox(width: 10),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                        isDebit
-                                                            ? 'Udhar Bill${billNo != null ? ' • #$billNo' : ''}'
-                                                            : 'Payment Received (${entry['paymentMethod'] ?? 'CASH'})',
-                                                        style: const TextStyle(
-                                                          fontWeight:
-                                                              FontWeight.w800,
-                                                        ),
-                                                      ),
-                                                      if (ts != null) ...[
-                                                        const SizedBox(height: 3),
-                                                        OrderDateTimeBadge(
-                                                          timestamp: ts,
-                                                          compact: true,
-                                                        ),
-                                                      ],
-                                                      if (entry['note'] != null &&
-                                                          entry['note']
-                                                              .toString()
-                                                              .trim()
-                                                              .isNotEmpty) ...[
-                                                        const SizedBox(height: 3),
-                                                        Text(
-                                                          entry['note']
-                                                              .toString(),
-                                                          style: TextStyle(
-                                                            fontSize: 12,
-                                                            color: AppColors
-                                                                .textSecondary,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ],
-                                                  ),
-                                                ),
+                                              ],
+                                              if (entry['note'] != null &&
+                                                  entry['note']
+                                                      .toString()
+                                                      .trim()
+                                                      .isNotEmpty) ...[
+                                                const SizedBox(height: 3),
                                                 Text(
-                                                  '${isDebit ? '+' : '-'}₹${entry['amount'] ?? '0.00'}',
+                                                  entry['note'].toString(),
                                                   style: TextStyle(
-                                                    fontWeight: FontWeight.w900,
-                                                    fontSize: 15,
-                                                    color: isDebit
-                                                        ? const Color(0xFFB45309)
-                                                        : AppColors.success,
+                                                    fontSize: 12,
+                                                    color:
+                                                        AppColors.textSecondary,
                                                   ),
                                                 ),
                                               ],
-                                            ),
+                                            ],
                                           ),
-                                        );
-                                      }),
-                                  ],
-                                ),
+                                        ),
+                                        Text(
+                                          '${isDebit ? '+' : '-'}₹${entry['amount'] ?? '0.00'}',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 15,
+                                            color: isDebit
+                                                ? const Color(0xFFB45309)
+                                                : AppColors.success,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }),
+                          ],
+                        ),
                 ),
               ],
             ),
@@ -2123,139 +2266,409 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     );
   }
 
+  Future<void> _openVoiceOrderDialog(
+    BuildContext context,
+    HotelMenuCubit cubit,
+    HotelMenuState state,
+  ) async {
+    final textCtrl = TextEditingController();
+    String selectedLang = 'mr-IN';
+    bool listening = false;
+    List<ParsedVoiceDish> matched = [];
+
+    void reparse(String val, void Function(VoidCallback) setDialogState) {
+      setDialogState(() {
+        matched = VoiceOrderService.parseSpokenOrder(val, state.products);
+      });
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Voice Order (मराठी / हिंदी / EN)'),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'mr-IN', label: Text('मराठी')),
+                      ButtonSegment(value: 'hi-IN', label: Text('हिंदी')),
+                      ButtonSegment(value: 'en-IN', label: Text('English')),
+                    ],
+                    selected: {selectedLang},
+                    onSelectionChanged: listening
+                        ? null
+                        : (s) => setDialogState(() => selectedLang = s.first),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: listening
+                          ? const Color(0xFFB91C1C)
+                          : AppColors.primary,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: listening
+                        ? null
+                        : () async {
+                            setDialogState(() => listening = true);
+                            final spoken = await VoiceOrderService.listenOnce(
+                              lang: selectedLang,
+                            );
+                            if (!ctx.mounted) return;
+                            setDialogState(() => listening = false);
+                            if (spoken != null && spoken.isNotEmpty) {
+                              textCtrl.text = spoken;
+                              reparse(spoken, setDialogState);
+                            } else {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Mic unavailable or no speech heard — type your order below (e.g. "2 Paneer Tikka, 1 Dal Tadka less spicy").',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                    icon: Icon(
+                      listening ? Icons.graphic_eq_rounded : Icons.mic_rounded,
+                    ),
+                    label: Text(
+                      listening
+                          ? 'Listening... Speak now'
+                          : 'Tap Mic & Speak Order',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: textCtrl,
+                    maxLines: 2,
+                    onChanged: (v) => reparse(v, setDialogState),
+                    decoration: const InputDecoration(
+                      labelText: 'Spoken / Typed Order',
+                      hintText: 'e.g. 2 Paneer Tikka, 1 Dal Tadka less spicy',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  if (matched.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Matched Menu Dishes:',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 6),
+                    ...matched.map((m) {
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.check_circle_rounded,
+                          color: AppColors.success,
+                          size: 20,
+                        ),
+                        title: Text(
+                          '${m.qty} × ${m.product.name}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: m.cookingNote != null
+                            ? Text(
+                                'Note: ${m.cookingNote}',
+                                style: const TextStyle(
+                                  color: Color(0xFF92400E),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              )
+                            : null,
+                        trailing: Text(
+                          '₹${(m.product.price * m.qty).toStringAsFixed(0)}',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: matched.isEmpty
+                  ? null
+                  : () {
+                      for (final m in matched) {
+                        cubit.addToCart(
+                          m.product,
+                          qty: m.qty,
+                          cookingNote: m.cookingNote,
+                        );
+                      }
+                      Navigator.of(ctx).pop();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Added ${matched.length} dish(es) to your cart!',
+                          ),
+                        ),
+                      );
+                    },
+              icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+              label: Text('Add (${matched.length}) to Cart'),
+            ),
+          ],
+        ),
+      ),
+    );
+    textCtrl.dispose();
+  }
+
   Widget _buildSearchAndFilterBar(
     BuildContext context,
     HotelMenuCubit cubit,
     HotelMenuState state,
   ) {
     final filterCount = state.activeFilterCount;
-    return Row(
+    final hasAnyActive = state.searchQuery.trim().isNotEmpty || filterCount > 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: TextField(
-            controller: _searchCtrl,
-            onChanged: cubit.onSearchChanged,
-            decoration: InputDecoration(
-              hintText: 'Search dishes, thali, rice...',
-              prefixIcon: const Icon(Icons.search_rounded),
-              isDense: true,
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: cubit.onSearchChanged,
+                decoration: InputDecoration(
+                  hintText: 'Search dishes, thali, rice...',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  isDense: true,
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: Colors.grey.shade300),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: Colors.grey.shade300),
+                  ),
+                  suffixIcon: state.isSearching
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : (state.searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.close_rounded),
+                                tooltip: 'Clear Search',
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  cubit.onSearchChanged('');
+                                },
+                              )
+                            : null),
+                ),
               ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: Colors.grey.shade300),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide(color: Colors.grey.shade300),
-              ),
-              suffixIcon: state.isSearching
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : (state.searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close_rounded),
-                            tooltip: 'Clear Search',
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              cubit.onSearchChanged('');
-                            },
-                          )
-                        : null),
             ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: cubit.toggleVegOnly,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 11),
-            decoration: BoxDecoration(
-              color: state.dietaryFilter == 'VEG'
-                  ? const Color(0xFF059669)
-                  : Colors.white,
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'Voice Order (बोला आणि ऑर्डर करा)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _openVoiceOrderDialog(context, cubit, state),
+                child: Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF1E3A8A), Color(0xFF2563EB)],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(
+                    Icons.mic_rounded,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            InkWell(
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: state.dietaryFilter == 'VEG'
-                    ? const Color(0xFF059669)
-                    : Colors.grey.shade300,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.eco_rounded,
-                  size: 16,
+              onTap: cubit.toggleVegOnly,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 11,
+                ),
+                decoration: BoxDecoration(
                   color: state.dietaryFilter == 'VEG'
-                      ? Colors.white
-                      : const Color(0xFF059669),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  'Veg',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12.5,
+                      ? const Color(0xFF059669)
+                      : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
                     color: state.dietaryFilter == 'VEG'
-                        ? Colors.white
-                        : AppColors.textPrimary,
+                        ? const Color(0xFF059669)
+                        : Colors.grey.shade300,
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 8),
-        InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => _openFilterBoxSheet(context, cubit, state),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            decoration: BoxDecoration(
-              gradient: filterCount > 0 ? AppColors.primaryGradient : null,
-              color: filterCount > 0 ? null : Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: filterCount > 0
-                    ? Colors.transparent
-                    : Colors.grey.shade300,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.eco_rounded,
+                      size: 16,
+                      color: state.dietaryFilter == 'VEG'
+                          ? Colors.white
+                          : const Color(0xFF059669),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Veg',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                        color: state.dietaryFilter == 'VEG'
+                            ? Colors.white
+                            : AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.tune_rounded,
-                  size: 19,
-                  color: filterCount > 0 ? Colors.white : AppColors.primary,
+            const SizedBox(width: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _openFilterBoxSheet(context, cubit, state),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
                 ),
-                const SizedBox(width: 5),
-                Text(
-                  filterCount > 0 ? 'Filter ($filterCount)' : 'Filter',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
+                decoration: BoxDecoration(
+                  gradient: filterCount > 0 ? AppColors.primaryGradient : null,
+                  color: filterCount > 0 ? null : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
                     color: filterCount > 0
-                        ? Colors.white
-                        : AppColors.textPrimary,
+                        ? Colors.transparent
+                        : Colors.grey.shade300,
                   ),
                 ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.tune_rounded,
+                      size: 19,
+                      color: filterCount > 0 ? Colors.white : AppColors.primary,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      filterCount > 0 ? 'Filter ($filterCount)' : 'Filter',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: filterCount > 0
+                            ? Colors.white
+                            : AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (state.categories.isNotEmpty || hasAnyActive) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 38,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                if (hasAnyActive) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ActionChip(
+                      avatar: const Icon(
+                        Icons.restart_alt_rounded,
+                        size: 17,
+                        color: Color(0xFFB91C1C),
+                      ),
+                      backgroundColor: const Color(0xFFFEF2F2),
+                      side: const BorderSide(color: Color(0xFFFCA5A5)),
+                      label: const Text(
+                        'Reset All',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12.5,
+                          color: Color(0xFFB91C1C),
+                        ),
+                      ),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        cubit.clearSearchAndFilters();
+                      },
+                    ),
+                  ),
+                ],
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: const Text('All'),
+                    selected: state.selectedCategoryId == 'ALL',
+                    selectedColor: AppColors.primary,
+                    labelStyle: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                      color: state.selectedCategoryId == 'ALL'
+                          ? Colors.white
+                          : AppColors.textPrimary,
+                    ),
+                    onSelected: (_) => cubit.selectCategory('ALL'),
+                  ),
+                ),
+                ...state.categories.map((cat) {
+                  final selected = state.selectedCategoryId == cat.id;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(cat.name),
+                      selected: selected,
+                      selectedColor: AppColors.primary,
+                      labelStyle: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                        color: selected ? Colors.white : AppColors.textPrimary,
+                      ),
+                      onSelected: (_) =>
+                          cubit.selectCategory(selected ? 'ALL' : cat.id),
+                    ),
+                  );
+                }),
               ],
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -2271,7 +2684,12 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
       return AppEmptyState(
         icon: Icons.no_food_outlined,
         title: context.tr('no_dishes'),
-        message: 'Ask the hotel vendor to add products to this category.',
+        message: 'No matching dishes found. Tap Reset to view all menu items.',
+        actionLabel: 'Reset & Show All',
+        onAction: () {
+          _searchCtrl.clear();
+          cubit.clearSearchAndFilters();
+        },
       );
     }
 
@@ -2702,32 +3120,116 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        if (width < 760) {
-          return ListView.separated(
+    Widget buildResponsiveItems(List<MenuProduct> items) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          if (width < 760) {
+            return ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
+              itemBuilder: (_, index) => buildDishCard(items[index]),
+            );
+          }
+
+          return GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: visible.length,
-            separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
-            itemBuilder: (_, index) => buildDishCard(visible[index]),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: AppSpacing.sm,
+              mainAxisSpacing: AppSpacing.sm,
+              mainAxisExtent: 120,
+            ),
+            itemCount: items.length,
+            itemBuilder: (_, index) => buildDishCard(items[index]),
           );
-        }
+        },
+      );
+    }
 
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: AppSpacing.sm,
-            mainAxisSpacing: AppSpacing.sm,
-            mainAxisExtent: 120,
+    final shouldGroupByCategory =
+        state.categories.isNotEmpty &&
+        state.selectedCategoryId == 'ALL' &&
+        state.sortOption == MenuSortOption.recommended;
+
+    if (!shouldGroupByCategory) {
+      return buildResponsiveItems(visible);
+    }
+
+    final Map<String, List<MenuProduct>> byCategory = {};
+    final knownCategoryIds = state.categories.map((c) => c.id).toSet();
+    final List<MenuProduct> uncategorized = [];
+    for (final p in visible) {
+      if (knownCategoryIds.contains(p.categoryId)) {
+        (byCategory[p.categoryId] ??= []).add(p);
+      } else {
+        uncategorized.add(p);
+      }
+    }
+
+    final sections = <Widget>[];
+    for (final cat in state.categories) {
+      final catItems = byCategory[cat.id];
+      if (catItems == null || catItems.isEmpty) continue;
+      sections.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  cat.name,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${catItems.length}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+            ],
           ),
-          itemCount: visible.length,
-          itemBuilder: (_, index) => buildDishCard(visible[index]),
-        );
-      },
+        ),
+      );
+      sections.add(buildResponsiveItems(catItems));
+      sections.add(const SizedBox(height: 6));
+    }
+
+    if (uncategorized.isNotEmpty) {
+      sections.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 8),
+          child: Text(
+            'Other Dishes',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w900,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ),
+      );
+      sections.add(buildResponsiveItems(uncategorized));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: sections,
     );
   }
 
@@ -2788,16 +3290,17 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                     child: Row(
                       children: [
                         Container(
-                          width: 40,
-                          height: 40,
+                          width: 42,
+                          height: 42,
+                          padding: const EdgeInsets.all(5),
                           decoration: BoxDecoration(
                             color: Colors.white.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
-                            Icons.shopping_bag_rounded,
-                            color: Colors.white,
-                            size: 21,
+                          child: const AppSvgIcon(
+                            assetPath: AppSvgAssets.navCart,
+                            size: 30,
+                            withShadow: false,
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -2992,152 +3495,133 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     HotelMenuCubit cubit,
   ) async {
     String? sheetValidationError = _checkoutValidationError;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetCtx) => BlocProvider.value(
-        value: cubit,
-        child: StatefulBuilder(
-          builder: (sheetCtx, setSheetState) {
-            return BlocBuilder<HotelMenuCubit, HotelMenuState>(
-              builder: (sheetCtx, s) {
-                final hotel = s.hotel;
-                if (hotel == null) return const SizedBox.shrink();
-                return Padding(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
-                  ),
-                  child: Center(
-                    heightFactor: 1,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: 620,
-                        maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.9,
-                      ),
-                      child: Container(
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (pageCtx) => BlocProvider.value(
+          value: cubit,
+          child: StatefulBuilder(
+            builder: (pageCtx, setPageState) {
+              return BlocBuilder<HotelMenuCubit, HotelMenuState>(
+                builder: (pageCtx, s) {
+                  final hotel = s.hotel;
+                  if (hotel == null) return const SizedBox.shrink();
+                  return Scaffold(
+                    backgroundColor: const Color(0xFFF3F6FD),
+                    appBar: AppBar(
+                      elevation: 0,
+                      foregroundColor: Colors.white,
+                      flexibleSpace: Container(
                         decoration: const BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.vertical(
-                            top: Radius.circular(24),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xFF0F172A),
+                              Color(0xFF1E3A8A),
+                              Color(0xFF2447FF),
+                            ],
                           ),
                         ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.fromLTRB(
-                                20,
-                                14,
-                                10,
-                                14,
+                      ),
+                      title: Row(
+                        children: [
+                          const AppSvgIcon(
+                            assetPath: AppSvgAssets.navCart,
+                            size: 24,
+                            withShadow: false,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              s.cartCount > 0
+                                  ? 'Your Order Cart (${s.cartCount} ${s.cartCount == 1 ? 'item' : 'items'})'
+                                  : 'Your Cart',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 17,
                               ),
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    Color(0xFF0F172A),
-                                    Color(0xFF1E3A8A),
-                                    Color(0xFF2447FF),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(24),
-                                ),
-                              ),
-                              child: Row(
+                            ),
+                          ),
+                        ],
+                      ),
+                      leading: IconButton(
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        onPressed: () => Navigator.of(pageCtx).pop(),
+                      ),
+                    ),
+                    body: s.cartCount == 0
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
-                                    Icons.shopping_bag_rounded,
-                                    color: Colors.white,
+                                  const AppSvgIcon(
+                                    assetPath: AppSvgAssets.navCart,
+                                    size: 56,
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      s.cartCount > 0
-                                          ? 'Your Order (${s.cartCount} ${s.cartCount == 1 ? 'item' : 'items'})'
-                                          : 'Your Cart',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 16,
-                                      ),
+                                  const SizedBox(height: 14),
+                                  const Text(
+                                    'Your cart is empty.',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 18,
                                     ),
                                   ),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      color: Colors.white,
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Add delicious dishes from ${hotel.name} to place your order.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: AppColors.textSecondary,
                                     ),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  AppButton(
+                                    label: 'Browse Menu',
+                                    fullWidth: false,
                                     onPressed: () =>
-                                        Navigator.of(sheetCtx).pop(),
+                                        Navigator.of(pageCtx).pop(),
                                   ),
                                 ],
                               ),
                             ),
-                            Flexible(
-                              child: s.cartCount == 0
-                                  ? Padding(
-                                      padding: const EdgeInsets.all(24),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(
-                                            Icons.remove_shopping_cart_outlined,
-                                            size: 46,
-                                            color: AppColors.textMuted,
-                                          ),
-                                          const SizedBox(height: 10),
-                                          const Text(
-                                            'Your cart is empty.',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 16,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 14),
-                                          AppButton(
-                                            label: 'Browse Menu',
-                                            fullWidth: false,
-                                            onPressed: () =>
-                                                Navigator.of(sheetCtx).pop(),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  : SingleChildScrollView(
-                                      padding: const EdgeInsets.all(
-                                        AppSpacing.md,
-                                      ),
-                                      child: _buildCheckoutCard(
-                                        sheetCtx,
-                                        cubit,
-                                        s,
-                                        hotel,
-                                        hotel.currency,
-                                        insideSheet: true,
-                                        sheetValidationError:
-                                            sheetValidationError,
-                                        onValidationChanged: (err) =>
-                                            setSheetState(
-                                              () => sheetValidationError = err,
-                                            ),
-                                        onOrderSubmitted: () {
-                                          if (Navigator.of(sheetCtx).canPop()) {
-                                            Navigator.of(sheetCtx).pop();
-                                          }
-                                        },
-                                      ),
-                                    ),
+                          )
+                        : SingleChildScrollView(
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 680,
+                                ),
+                                child: _buildCheckoutCard(
+                                  pageCtx,
+                                  cubit,
+                                  s,
+                                  hotel,
+                                  hotel.currency,
+                                  insideSheet: true,
+                                  sheetValidationError: sheetValidationError,
+                                  onValidationChanged: (err) => setPageState(
+                                    () => sheetValidationError = err,
+                                  ),
+                                  onOrderSubmitted: () {
+                                    if (Navigator.of(pageCtx).canPop()) {
+                                      Navigator.of(pageCtx).pop();
+                                    }
+                                  },
+                                ),
+                              ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
+                          ),
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -3184,154 +3668,350 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
           final item = entry.value;
           final note = item.cookingNote?.trim();
           final hasNote = note != null && note.isNotEmpty;
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Column(
+          final thumbUrl = item.product.thumbnailUrl ?? '';
+          final vegColor = item.product.isVeg
+              ? const Color(0xFF059669)
+              : const Color(0xFFEA580C);
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: vegColor.withValues(alpha: 0.22)),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          Text(
-                            item.product.name,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 62,
+                    height: 62,
+                    color: const Color(0xFFF1F5F9),
+                    child: thumbUrl.isNotEmpty
+                        ? Image.network(
+                            thumbUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const AppSvgIcon(
+                              assetPath: AppSvgAssets.navMenu,
+                              size: 30,
+                              withShadow: false,
+                            ),
+                          )
+                        : const Center(
+                            child: AppSvgIcon(
+                              assetPath: AppSvgAssets.navMenu,
+                              size: 30,
+                              withShadow: false,
+                            ),
                           ),
-                          if (item.variant != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryContainer,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                item.variant!.name,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primary,
-                                ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(3),
+                              border: Border.all(color: vegColor, width: 1.4),
+                            ),
+                            child: Center(
+                              child: CircleAvatar(
+                                radius: 3,
+                                backgroundColor: vegColor,
                               ),
                             ),
-                          for (final addon in item.addons)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFECFDF5),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                '+ ${addon.name}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: Color(0xFF047857),
-                                ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              item.product.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14.5,
                               ),
                             ),
+                          ),
                         ],
                       ),
-                    ),
-                    Text(
-                      '₹${item.lineTotal.toStringAsFixed(2)}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      icon: const Icon(Icons.remove_circle_outline, size: 18),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      onPressed: () => cubit.decrementCartItemByKey(entry.key),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        '${item.qty}',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline, size: 18),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      onPressed: () => cubit.incrementCartItemByKey(entry.key),
-                    ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: InkWell(
-                    onTap: () => _editCartItemCookingNote(
-                      context,
-                      cubit,
-                      entry.key,
-                      item.product.name,
-                      note,
-                    ),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: hasNote
-                            ? const Color(0xFFFFFBEB)
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: hasNote
-                              ? const Color(0xFFFCD34D)
-                              : const Color(0xFFE2E8F0),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            hasNote
-                                ? Icons.edit_note_rounded
-                                : Icons.add_comment_outlined,
-                            size: 14,
-                            color: hasNote
-                                ? const Color(0xFF92400E)
-                                : AppColors.textSecondary,
+                      if (item.product.nameLocal != null &&
+                          item.product.nameLocal!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          item.product.nameLocal!.trim(),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
                           ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              hasNote
-                                  ? 'Note: $note'
-                                  : '+ Cooking Note (Jain / Spicy)',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                        ),
+                      ],
+                      if (item.variant != null || item.addons.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (item.variant != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryContainer,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  item.variant!.name,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ),
+                            for (final addon in item.addons)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '+ ${addon.name}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF047857),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 6),
+                      InkWell(
+                        onTap: () => _editCartItemCookingNote(
+                          context,
+                          cubit,
+                          entry.key,
+                          item.product.name,
+                          note,
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: hasNote
+                                ? const Color(0xFFFFFBEB)
+                                : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: hasNote
+                                  ? const Color(0xFFFCD34D)
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                hasNote
+                                    ? Icons.edit_note_rounded
+                                    : Icons.add_comment_outlined,
+                                size: 14,
                                 color: hasNote
                                     ? const Color(0xFF92400E)
                                     : AppColors.textSecondary,
                               ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  hasNote
+                                      ? 'Note: $note'
+                                      : '+ Cooking Note (Jain / Spicy)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: hasNote
+                                        ? const Color(0xFF92400E)
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '₹${item.lineTotal.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                        color: Color(0xFF1D4ED8),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: AppColors.primaryGradient,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            onTap: () =>
+                                cubit.decrementCartItemByKey(entry.key),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 5,
+                              ),
+                              child: Icon(
+                                Icons.remove_rounded,
+                                size: 16,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Text(
+                              '${item.qty}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () =>
+                                cubit.incrementCartItemByKey(entry.key),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 5,
+                              ),
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 16,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ],
             ),
           );
         }),
         const Divider(height: 16),
+        if (state.upsellProducts.isNotEmpty) ...[
+          Text(
+            'Pair With This (Frequently Ordered Together)',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF1E3A8A),
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 68,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: state.upsellProducts.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, idx) {
+                final u = state.upsellProducts[idx];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => cubit.incrementProductInCart(u),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.28),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              u.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                            Text(
+                              '₹${u.price.toStringAsFixed(0)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 11.5,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.add_circle_rounded,
+                          color: AppColors.primary,
+                          size: 20,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const Divider(height: 16),
+        ],
         if (!state.addingToActiveOrder) ...[
           const SizedBox(height: AppSpacing.xs),
           SegmentedButton<bool>(

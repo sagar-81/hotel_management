@@ -42,6 +42,12 @@ KitchenStaff.init(
       defaultValue: true,
       field: 'is_active',
     },
+    monthlySalary: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: false,
+      defaultValue: 0,
+      field: 'monthly_salary',
+    },
   },
   {
     sequelize,

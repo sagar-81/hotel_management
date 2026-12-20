@@ -41,6 +41,16 @@ abstract final class ApiEndpoints {
   static const String vendorWaiters = '/vendor/waiters';
   static const String vendorKhata = '/vendor/khata';
   static const String vendorKhataSettle = '/vendor/khata/settle';
+  static const String vendorGalla = '/vendor/galla';
+  static const String vendorGallaOpening = '/vendor/galla/opening';
+  static const String vendorGallaExpenses = '/vendor/galla/expenses';
+  static const String vendorGallaClose = '/vendor/galla/close';
+  static const String vendorStaffPayroll = '/vendor/staff-payroll';
+  static const String vendorStaffAttendance = '/vendor/staff-payroll/attendance';
+  static const String vendorStaffAdvances = '/vendor/staff-payroll/advances';
+  static const String vendorStaffSalary = '/vendor/staff-payroll/salary';
+  static const String vendorGuestRecall = '/vendor/guests/recall';
+  static const String vendorTranslateDish = '/vendor/products/translate-local';
   static const String vendorSupportTickets = '/vendor/support/tickets';
   static const String vendorAdminChatMessages = '/vendor/admin-chat/messages';
   static const String vendorAdminChatRead = '/vendor/admin-chat/read';

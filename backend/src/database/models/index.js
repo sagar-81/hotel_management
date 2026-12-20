@@ -3,8 +3,10 @@ const { AuditLog } = require('./AuditLog');
 const { Category } = require('./Category');
 const { Coupon } = require('./Coupon');
 const { CustomerFeedback } = require('./CustomerFeedback');
+const { DailyGallaClosing } = require('./DailyGallaClosing');
 const { DiningTable } = require('./DiningTable');
 const { Hotel } = require('./Hotel');
+const { HotelExpense } = require('./HotelExpense');
 const { HotelFaq } = require('./HotelFaq');
 const { HotelFeatureOverride } = require('./HotelFeatureOverride');
 const { HotelPaymentGatewayConfig } = require('./HotelPaymentGatewayConfig');
@@ -23,6 +25,8 @@ const { ProductRating } = require('./ProductRating');
 const { QrCode } = require('./QrCode');
 const { Receipt } = require('./Receipt');
 const { RefreshToken } = require('./RefreshToken');
+const { StaffAdvance } = require('./StaffAdvance');
+const { StaffAttendance } = require('./StaffAttendance');
 const { Subscription } = require('./Subscription');
 const { SubscriptionHistory } = require('./SubscriptionHistory');
 const { SubscriptionPlan } = require('./SubscriptionPlan');
@@ -209,6 +213,16 @@ function initializeAssociations() {
   Order.hasMany(KhataEntry, { foreignKey: 'orderId', as: 'khataEntries' });
   KhataEntry.belongsTo(Order, { foreignKey: 'orderId', as: 'order' });
 
+  // Hotel <-> Galla & Staff Payroll
+  Hotel.hasMany(HotelExpense, { foreignKey: 'hotelId', as: 'expenses' });
+  HotelExpense.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
+  Hotel.hasMany(DailyGallaClosing, { foreignKey: 'hotelId', as: 'gallaClosings' });
+  DailyGallaClosing.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
+  Hotel.hasMany(StaffAttendance, { foreignKey: 'hotelId', as: 'staffAttendances' });
+  StaffAttendance.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
+  Hotel.hasMany(StaffAdvance, { foreignKey: 'hotelId', as: 'staffAdvances' });
+  StaffAdvance.belongsTo(Hotel, { foreignKey: 'hotelId', as: 'hotel' });
+
   associationsInitialized = true;
 }
 
@@ -232,8 +246,12 @@ module.exports = {
   Product,
   ProductRating,
   HotelFaq,
+  HotelExpense,
+  DailyGallaClosing,
   KhataEntry,
   KitchenStaff,
+  StaffAdvance,
+  StaffAttendance,
   Waiter,
   CustomerFeedback,
   SupportTicket,

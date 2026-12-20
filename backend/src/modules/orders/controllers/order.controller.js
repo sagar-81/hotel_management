@@ -164,6 +164,21 @@ class OrderController {
       next(error);
     }
   }
+
+  async adjustItemQuantity(req, res, next) {
+    try {
+      const updated = await orderService.adjustOrderItemQuantity(
+        req.tenantId,
+        req.user?.id ?? null,
+        String(req.params.id),
+        String(req.params.itemId),
+        req.body,
+      );
+      sendSuccess(res, updated, 'Order item quantity updated successfully');
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 const orderController = new OrderController();

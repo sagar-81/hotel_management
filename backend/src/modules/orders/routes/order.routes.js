@@ -9,9 +9,11 @@ const {
 } = require('../../../core/validators/common.validator');
 const { orderController } = require('../controllers/order.controller');
 const {
+  adjustOrderItemSchema,
   assignWaiterSchema,
   markKhataSchema,
   mergeOrderSchema,
+  orderItemIdParamSchema,
   quickOrderSchema,
   transferTableSchema,
   updateOrderStatusSchema,
@@ -107,6 +109,13 @@ router.post(
   authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.WAITER, UserRole.ADMIN),
   validateRequest({ params: uuidParamSchema, body: appendOrderItemsSchema }),
   (req, res, next) => orderController.appendItems(req, res, next),
+);
+
+router.patch(
+  '/:id/items/:itemId',
+  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.ADMIN),
+  validateRequest({ params: orderItemIdParamSchema, body: adjustOrderItemSchema }),
+  (req, res, next) => orderController.adjustItemQuantity(req, res, next),
 );
 
 module.exports = { vendorOrderRoutes: router };

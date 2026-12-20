@@ -11,7 +11,10 @@ import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 import 'package:hotel_management/features/hotel_vendor/dashboard/presentation/bloc/vendor_dashboard_cubit.dart';
 import 'package:hotel_management/features/hotel_vendor/dashboard/presentation/pages/vendor_dashboard_page.dart';
+import 'package:hotel_management/features/hotel_vendor/galla/presentation/pages/vendor_galla_page.dart';
+import 'package:hotel_management/features/hotel_vendor/guest_recall/presentation/pages/vendor_guest_recall_page.dart';
 import 'package:hotel_management/features/hotel_vendor/khata/presentation/pages/vendor_khata_page.dart';
+import 'package:hotel_management/features/hotel_vendor/staff_payroll/presentation/pages/vendor_staff_payroll_page.dart';
 import 'package:hotel_management/features/hotel_vendor/menu_products/presentation/pages/vendor_menu_products_page.dart';
 import 'package:hotel_management/features/hotel_vendor/notifications/presentation/bloc/vendor_notifications_cubit.dart';
 import 'package:hotel_management/features/hotel_vendor/notifications/presentation/pages/vendor_notifications_page.dart';
@@ -125,6 +128,24 @@ class VendorShell extends StatefulWidget {
       label: 'Khata / Udhar',
       icon: Icons.menu_book_outlined,
       selectedIcon: Icons.menu_book_rounded,
+    ),
+    ResponsiveNavDestination(
+      route: AppRoutes.vendorGalla,
+      label: 'Galla & Profit',
+      icon: Icons.savings_outlined,
+      selectedIcon: Icons.savings_rounded,
+    ),
+    ResponsiveNavDestination(
+      route: AppRoutes.vendorStaffPayroll,
+      label: 'Staff Pagar',
+      icon: Icons.event_available_outlined,
+      selectedIcon: Icons.event_available_rounded,
+    ),
+    ResponsiveNavDestination(
+      route: AppRoutes.vendorGuestRecall,
+      label: 'Guest Recall',
+      icon: Icons.campaign_outlined,
+      selectedIcon: Icons.campaign_rounded,
     ),
     ResponsiveNavDestination(
       route: AppRoutes.vendorStaffProfile,
@@ -356,6 +377,9 @@ class _VendorShellState extends State<VendorShell> {
         AppRoutes.vendorTableAnalytics => const VendorTableAnalyticsPage(),
         AppRoutes.vendorWaiters => const VendorWaitersPage(),
         AppRoutes.vendorKhata => const VendorKhataPage(),
+        AppRoutes.vendorGalla => const VendorGallaPage(),
+        AppRoutes.vendorStaffPayroll => const VendorStaffPayrollPage(),
+        AppRoutes.vendorGuestRecall => const VendorGuestRecallPage(),
         AppRoutes.vendorStaffProfile => StaffProfilePage(user: widget.user),
         _ => VendorDashboardPage(
           user: widget.user,

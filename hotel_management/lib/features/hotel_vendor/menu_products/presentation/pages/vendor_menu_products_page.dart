@@ -10,6 +10,7 @@ import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/media_url.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
@@ -67,16 +68,33 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
       _error = null;
     });
     try {
-      final results = await Future.wait([
-        _api.get<Map<String, dynamic>>(ApiEndpoints.vendorCategories),
-        _api.get<Map<String, dynamic>>(ApiEndpoints.vendorMenuProducts),
-      ]);
+      final categoriesFuture = _api.get<Map<String, dynamic>>(
+        ApiEndpoints.vendorCategories,
+      );
+      final List<Map<String, dynamic>> allProducts = [];
+      var page = 1;
+      var hasMore = true;
+      while (hasMore && page <= 20) {
+        final prodRes = await _api.get<Map<String, dynamic>>(
+          ApiEndpoints.vendorMenuProducts,
+          queryParameters: {'page': page, 'limit': 100},
+        );
+        final pageItems = (prodRes.data?['data'] as List<dynamic>? ?? [])
+            .cast<Map<String, dynamic>>();
+        allProducts.addAll(pageItems);
+        final meta = prodRes.data?['meta'] as Map<String, dynamic>? ??
+            prodRes.data?['pagination'] as Map<String, dynamic>? ??
+            const {};
+        final totalPages = (meta['totalPages'] as num?)?.toInt() ?? 1;
+        hasMore = page < totalPages && pageItems.isNotEmpty;
+        page++;
+      }
+      final catRes = await categoriesFuture;
       if (!mounted) return;
       setState(() {
-        _categories = (results[0].data?['data'] as List<dynamic>? ?? [])
+        _categories = (catRes.data?['data'] as List<dynamic>? ?? [])
             .cast<Map<String, dynamic>>();
-        _products = (results[1].data?['data'] as List<dynamic>? ?? [])
-            .cast<Map<String, dynamic>>();
+        _products = allProducts;
         _isLoading = false;
       });
     } catch (e) {
@@ -302,6 +320,16 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                               size: 28,
                               tooltip: 'Delete Category',
                               onPressed: () async {
+                                final confirmed =
+                                    await AppDialog.showConfirmation(
+                                  ctx,
+                                  title: 'Delete Category?',
+                                  message:
+                                      'Delete category "$name"? Make sure no dishes remain in it.',
+                                  confirmLabel: 'Delete',
+                                  isDestructive: true,
+                                );
+                                if (!confirmed) return;
                                 try {
                                   await _api.delete<Map<String, dynamic>>(
                                     '${ApiEndpoints.vendorCategories}/$id',

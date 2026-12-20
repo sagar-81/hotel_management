@@ -197,22 +197,36 @@ class _LoginPageState extends State<LoginPage> {
                   const SizedBox(height: AppSpacing.md),
                 ],
                 AppTextField(
-                  label: 'Email',
+                  label: 'Email or Mobile Number',
                   controller: _emailController,
                   hintText: isCustomer
-                      ? 'alex@example.com'
+                      ? 'alex@example.com or 9876543210'
                       : isAdmin
-                      ? 'admin@hotelflow.local'
-                      : 'vendor.grand@hotelflow.local',
-                  prefixIcon: Icons.email_outlined,
-                  keyboardType: TextInputType.emailAddress,
+                      ? 'admin@hotelflow.local or 9876543210'
+                      : 'Email or 10-digit mobile number',
+                  prefixIcon: Icons.account_circle_outlined,
+                  keyboardType: TextInputType.text,
                   textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.email],
+                  autofillHints: const [
+                    AutofillHints.username,
+                    AutofillHints.email,
+                    AutofillHints.telephoneNumber,
+                  ],
                   enabled: !isLoading,
                   validator: (value) {
                     final text = value?.trim() ?? '';
-                    if (text.isEmpty || !text.contains('@')) {
-                      return 'Enter a valid email address';
+                    if (text.isEmpty) {
+                      return 'Enter your email or 10-digit mobile number';
+                    }
+                    if (text.contains('@')) {
+                      if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text)) {
+                        return 'Enter a valid email address';
+                      }
+                      return null;
+                    }
+                    final digits = text.replaceAll(RegExp(r'\D'), '');
+                    if (digits.length < 10 || digits.length > 15) {
+                      return 'Enter a valid email or 10-digit mobile number';
                     }
                     return null;
                   },

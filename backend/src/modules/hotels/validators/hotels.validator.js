@@ -91,6 +91,7 @@ const updateHotelSchema = z.object({
   autoPrintKot: z.boolean().optional(),
   upiId: z.string().trim().max(120).optional().nullable(),
   upiPayeeName: z.string().trim().max(150).optional().nullable(),
+  googleReviewUrl: z.string().trim().max(512).optional().nullable(),
   paymentMode: z.enum(['DIRECT_UPI', 'RAZORPAY']).optional(),
   openTime: z
     .string()

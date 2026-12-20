@@ -13,6 +13,7 @@ import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
@@ -70,10 +71,14 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
   StreamSubscription<Map<String, dynamic>>? _orderSub;
   StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
   StreamSubscription<Map<String, dynamic>>? _orderUpdatedSub;
+  Timer? _prepTicker;
 
   @override
   void initState() {
     super.initState();
+    _prepTicker = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
     RealtimeSocketService.connect();
     _orderSub = RealtimeSocketService.orderCreated.listen((event) async {
       final id = event['orderId']?.toString();
@@ -219,6 +224,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
 
   @override
   void dispose() {
+    _prepTicker?.cancel();
     _orderSub?.cancel();
     _orderStatusSub?.cancel();
     _orderUpdatedSub?.cancel();
@@ -643,6 +649,31 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     String nextStatus, {
     Map<String, dynamic>? order,
   }) async {
+    if (nextStatus == 'PAID') {
+      final orderNo = order?['orderNumber']?.toString() ?? orderId;
+      final total = order?['totalAmount']?.toString() ?? '';
+      final confirmed = await AppDialog.showConfirmation(
+        context,
+        title: 'Confirm Payment Received?',
+        message: total.isNotEmpty
+            ? 'Mark Order #$orderNo (₹$total) as PAID via Cash/UPI?'
+            : 'Mark Order #$orderNo as PAID via Cash/UPI?',
+        confirmLabel: 'Mark Paid',
+        icon: Icons.payments_outlined,
+      );
+      if (!confirmed || !mounted) return;
+    } else if (nextStatus == 'CANCELLED' || nextStatus == 'REJECTED') {
+      final orderNo = order?['orderNumber']?.toString() ?? orderId;
+      final confirmed = await AppDialog.showConfirmation(
+        context,
+        title: '${nextStatus == 'CANCELLED' ? 'Cancel' : 'Reject'} Order?',
+        message: 'Are you sure you want to mark Order #$orderNo as $nextStatus?',
+        confirmLabel: nextStatus == 'CANCELLED' ? 'Cancel Order' : 'Reject Order',
+        isDestructive: true,
+      );
+      if (!confirmed || !mounted) return;
+    }
+
     String? chosenWaiterId;
     final currentStatus = (order?['status']?.toString() ?? '').toUpperCase();
     final hasWaiter = order?['waiter'] != null;
@@ -2094,6 +2125,297 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     noteCtrl.dispose();
   }
 
+  Future<void> _showAdjustOrderItemDialog(
+    Map<String, dynamic> order,
+    Map<String, dynamic> item,
+    int totalItemsInOrder,
+  ) async {
+    final orderId = order['id']?.toString() ?? '';
+    final itemId = item['id']?.toString() ?? '';
+    if (orderId.isEmpty || itemId.isEmpty) return;
+
+    final currentQty = (item['quantity'] as num?)?.toInt() ?? 1;
+    final minQty = totalItemsInOrder <= 1 ? 1 : 0;
+    final maxQty = currentQty - 1;
+
+    if (maxQty < minQty) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Cannot Remove Only Item'),
+          content: Text(
+            '${item['productName'] ?? 'This dish'} (Qty $currentQty) is the only item in Order #${order['orderNumber'] ?? ''}. Cancel or reject the order instead.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    int targetQty = maxQty;
+    const presetReasons = [
+      'Returned Unused / Unopened Bottle',
+      'Wrong Order Punched',
+      'Item Out of Stock',
+      'Customer Cancelled Before Cooking',
+    ];
+    String selectedReason = presetReasons.first;
+    final customReasonCtrl = TextEditingController();
+    bool restoreStock = true;
+    bool saving = false;
+    String? err;
+
+    final unitPrice = double.tryParse('${item['unitPrice'] ?? 0}') ?? 0.0;
+    final dishName = item['productName']?.toString() ?? 'Dish';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final removedQty = currentQty - targetQty;
+          final deductedAmt = removedQty * unitPrice;
+          return AlertDialog(
+            title: Text('Return / Reduce Item • #${order['orderNumber'] ?? ''}'),
+            content: SizedBox(
+              width: 400,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '$dishName (Current Qty: $currentQty × ₹${unitPrice.toStringAsFixed(2)})',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'New Final Qty',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: (!saving && targetQty > minQty)
+                                ? () => setDialogState(() => targetQty--)
+                                : null,
+                            icon: const Icon(Icons.remove_circle_outline),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: targetQty == 0
+                                  ? const Color(0xFFFEE2E2)
+                                  : const Color(0xFFDBEAFE),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '$targetQty',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 16,
+                                color: targetQty == 0
+                                    ? const Color(0xFFB91C1C)
+                                    : const Color(0xFF1D4ED8),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: (!saving && targetQty < maxQty)
+                                ? () => setDialogState(() => targetQty++)
+                                : null,
+                            icon: const Icon(Icons.add_circle_outline),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (totalItemsInOrder > 1 && targetQty > 0) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: saving
+                              ? null
+                              : () => setDialogState(() => targetQty = 0),
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 16,
+                            color: Color(0xFFB91C1C),
+                          ),
+                          label: const Text(
+                            'Remove Dish Completely (Qty 0)',
+                            style: TextStyle(color: Color(0xFFB91C1C)),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(
+                      'Returning $removedQty item(s) • Bill reduces by ₹${deductedAmt.toStringAsFixed(2)} (+ GST adj.)',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF047857),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedReason,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Return / Adjustment Reason *',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        ...presetReasons.map(
+                          (r) => DropdownMenuItem<String>(
+                            value: r,
+                            child: Text(r, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                        const DropdownMenuItem<String>(
+                          value: 'Other',
+                          child: Text('Other (Type reason)'),
+                        ),
+                      ],
+                      onChanged: saving
+                          ? null
+                          : (v) {
+                              if (v != null) {
+                                setDialogState(() => selectedReason = v);
+                              }
+                            },
+                    ),
+                    if (selectedReason == 'Other') ...[
+                      const SizedBox(height: 10),
+                      AppTextField(
+                        controller: customReasonCtrl,
+                        label: 'Enter Reason *',
+                        hintText: 'e.g. Guest changed drink choice',
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Restore returned qty to stock',
+                        style: TextStyle(fontSize: 13.5),
+                      ),
+                      value: restoreStock,
+                      onChanged: saving
+                          ? null
+                          : (v) => setDialogState(() => restoreStock = v),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        err!,
+                        style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: targetQty == 0
+                      ? const Color(0xFFB91C1C)
+                      : AppColors.primary,
+                ),
+                icon: Icon(
+                  targetQty == 0
+                      ? Icons.delete_sweep_rounded
+                      : Icons.check_circle_outline,
+                  size: 18,
+                ),
+                label: Text(
+                  saving
+                      ? 'Updating...'
+                      : targetQty == 0
+                          ? 'Remove Item'
+                          : 'Update Qty & Bill',
+                ),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final reason = selectedReason == 'Other'
+                            ? customReasonCtrl.text.trim()
+                            : selectedReason;
+                        if (reason.length < 2) {
+                          setDialogState(
+                            () => err = 'Please enter a valid return reason.',
+                          );
+                          return;
+                        }
+                        setDialogState(() {
+                          saving = true;
+                          err = null;
+                        });
+                        try {
+                          await _api.patch<Map<String, dynamic>>(
+                            '${ApiEndpoints.vendorOrders}/$orderId/items/$itemId',
+                            data: {
+                              'quantity': targetQty,
+                              'reason': reason,
+                              'restoreStock': restoreStock,
+                            },
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          await _loadOrders(initial: false);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  targetQty == 0
+                                      ? '$dishName removed & bill updated!'
+                                      : '$dishName updated to Qty $targetQty!',
+                                ),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialogState(() {
+                              saving = false;
+                              err = formatErrorMessage(e);
+                            });
+                          }
+                        }
+                      },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    customReasonCtrl.dispose();
+  }
+
   Future<void> _sendBillToCustomerWhatsApp(Map<String, dynamic> order) async {
     var rawPhone = order['customerPhone']?.toString().trim() ?? '';
     if (rawPhone.isEmpty) {
@@ -2813,6 +3135,10 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                 ),
               ],
             ),
+            if (_buildPrepTimerBadge(o) != null) ...[
+              const SizedBox(height: 6),
+              _buildPrepTimerBadge(o)!,
+            ],
             if (o['waiter'] is Map<String, dynamic>) ...[
               const SizedBox(height: 8),
               _buildAssignedWaiterRow(o['waiter'] as Map<String, dynamic>),
@@ -2965,6 +3291,55 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                                   .bodySmall
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
+                          if (_isVendor &&
+                              !isPaid &&
+                              status != 'CANCELLED' &&
+                              status != 'REJECTED') ...[
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message: 'Return / Reduce Qty',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () => _showAdjustOrderItemDialog(
+                                  o,
+                                  item,
+                                  items.length,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEE2E2),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: const Color(0xFFFCA5A5),
+                                    ),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.remove_circle_outline_rounded,
+                                        size: 13,
+                                        color: Color(0xFFB91C1C),
+                                      ),
+                                      SizedBox(width: 2),
+                                      Text(
+                                        'Return',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFB91C1C),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     );
@@ -3136,13 +3511,77 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                     label: 'Mark Paid (UPI/Cash)',
                     svgAsset: AppSvgAssets.navPayments,
                     fullWidth: false,
-                    onPressed: () => _updateStatus(o['id'].toString(), 'PAID'),
+                    onPressed: () => _updateStatus(
+                      o['id'].toString(),
+                      'PAID',
+                      order: o,
+                    ),
                   ),
                 ],
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget? _buildPrepTimerBadge(Map<String, dynamic> o) {
+    final status = (o['status']?.toString() ?? '').toUpperCase();
+    if (status != 'PENDING' &&
+        status != 'ACCEPTED' &&
+        status != 'PREPARING') {
+      return null;
+    }
+    final tsRaw = extractOrderTimestamp(o);
+    if (tsRaw == null || tsRaw.isEmpty) return null;
+    final created = DateTime.tryParse(tsRaw)?.toLocal();
+    if (created == null) return null;
+
+    final items = (o['items'] as List<dynamic>? ?? [])
+        .whereType<Map<String, dynamic>>();
+    int targetMins = 15;
+    for (final it in items) {
+      final prod = it['product'] as Map<String, dynamic>?;
+      final pMins = (prod?['preparationTimeMins'] as num?)?.toInt();
+      if (pMins != null && pMins > targetMins) {
+        targetMins = pMins;
+      }
+    }
+
+    final elapsedMins = DateTime.now().difference(created).inMinutes.clamp(0, 999);
+    final isDelayed = elapsedMins > targetMins;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: isDelayed ? const Color(0xFFFEE2E2) : const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isDelayed ? const Color(0xFFEF4444) : const Color(0xFF93C5FD),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isDelayed ? Icons.warning_amber_rounded : Icons.timer_outlined,
+            size: 15,
+            color: isDelayed ? const Color(0xFFB91C1C) : const Color(0xFF1D4ED8),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            isDelayed
+                ? 'DELAYED: ${elapsedMins}m elapsed (Target ${targetMins}m) — Alert Kitchen!'
+                : 'Kitchen Timer: ${elapsedMins}m / ${targetMins}m',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color:
+                  isDelayed ? const Color(0xFFB91C1C) : const Color(0xFF1E3A8A),
+            ),
+          ),
+        ],
       ),
     );
   }

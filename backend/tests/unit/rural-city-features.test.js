@@ -1,5 +1,6 @@
 const { OrderStatus, UserRole } = require('../../src/core/constants/roles');
 const {
+  AuditLog,
   Hotel,
   KhataEntry,
   Order,
@@ -246,5 +247,119 @@ describe('Rural & City Hotel Features (Quick Order, Dual-Language KOT, Khata, Me
       expect.any(Object),
     );
     expect(merged.totalAmount).toBe('380.00');
+  });
+
+  it('allows vendor to reduce item quantity, restore stock, recalculate GST, and log audit', async () => {
+    vi.spyOn(sequelize, 'transaction').mockImplementation(async (fn) => fn({}));
+    const order = {
+      id: ORDER_TARGET_ID,
+      hotelId: HOTEL_ID,
+      orderNumber: 'ORD-901',
+      status: OrderStatus.SERVED,
+      couponCode: null,
+      tipAmount: '0.00',
+      hotel: {
+        id: HOTEL_ID,
+        gstEnabled: true,
+        gstPercentage: '5.00',
+        taxRate: '0.00',
+        platformFeeEnabled: false,
+      },
+      update: vi.fn().mockResolvedValue(true),
+    };
+    const item = {
+      id: '44444444-4444-4444-8444-444444444444',
+      orderId: ORDER_TARGET_ID,
+      hotelId: HOTEL_ID,
+      productId: PROD_1_ID,
+      productName: 'Water Bottle',
+      unitPrice: '20.00',
+      quantity: 2,
+      lineTotal: '40.00',
+      update: vi.fn().mockResolvedValue(true),
+      destroy: vi.fn().mockResolvedValue(true),
+    };
+    const product = {
+      id: PROD_1_ID,
+      stockQuantity: 10,
+      isOutOfStock: false,
+      update: vi.fn().mockResolvedValue(true),
+    };
+
+    vi.spyOn(Order, 'findOne').mockResolvedValue(order);
+    vi.spyOn(OrderItem, 'findOne').mockResolvedValue(item);
+    vi.spyOn(OrderItem, 'count').mockResolvedValue(2);
+    vi.spyOn(Product, 'findOne').mockResolvedValue(product);
+    vi.spyOn(OrderItem, 'findAll').mockResolvedValue([
+      { lineTotal: '20.00' },
+      { lineTotal: '180.00' },
+    ]);
+    const auditSpy = vi.spyOn(AuditLog, 'create').mockResolvedValue({ id: 'a-1' });
+
+    const service = new OrderService({
+      findByIdAndHotel: vi.fn().mockResolvedValue({
+        id: ORDER_TARGET_ID,
+        totalAmount: '210.00',
+      }),
+    });
+
+    const updated = await service.adjustOrderItemQuantity(
+      HOTEL_ID,
+      'vendor-user-1',
+      ORDER_TARGET_ID,
+      item.id,
+      { quantity: 1, reason: 'Returned Unused Bottle', restoreStock: true },
+    );
+
+    expect(item.update).toHaveBeenCalledWith(
+      { quantity: 1, lineTotal: '20.00' },
+      expect.any(Object),
+    );
+    expect(product.update).toHaveBeenCalledWith(
+      { stockQuantity: 11, isOutOfStock: false },
+      expect.any(Object),
+    );
+    expect(order.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subtotalAmount: '200.00',
+        taxAmount: '10.00',
+        totalAmount: '210.00',
+      }),
+      expect.any(Object),
+    );
+    expect(auditSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'ORDER_ITEM_REDUCED',
+        targetId: ORDER_TARGET_ID,
+      }),
+      expect.any(Object),
+    );
+    expect(updated.totalAmount).toBe('210.00');
+  });
+
+  it('blocks removing the last remaining item from an order', async () => {
+    vi.spyOn(sequelize, 'transaction').mockImplementation(async (fn) => fn({}));
+    vi.spyOn(Order, 'findOne').mockResolvedValue({
+      id: ORDER_TARGET_ID,
+      hotelId: HOTEL_ID,
+      status: OrderStatus.SERVED,
+      hotel: { id: HOTEL_ID },
+    });
+    vi.spyOn(OrderItem, 'findOne').mockResolvedValue({
+      id: '44444444-4444-4444-8444-444444444444',
+      quantity: 2,
+    });
+    vi.spyOn(OrderItem, 'count').mockResolvedValue(1);
+
+    const service = new OrderService({ findByIdAndHotel: vi.fn() });
+    await expect(
+      service.adjustOrderItemQuantity(
+        HOTEL_ID,
+        'vendor-user-1',
+        ORDER_TARGET_ID,
+        '44444444-4444-4444-8444-444444444444',
+        { quantity: 0, reason: 'Cancel all', restoreStock: true },
+      ),
+    ).rejects.toThrow('Cannot remove the last remaining item');
   });
 });

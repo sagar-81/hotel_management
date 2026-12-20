@@ -92,5 +92,63 @@ void main() {
       expect(html, isNot(contains('<script>alert(1)</script>')));
       expect(html, contains('Dal &amp; Rice'));
     });
+
+    test('builds exact-amount UPI link and embeds QR box on unpaid Royal Bill only', () {
+      final url = RoyalBillService.buildExactUpiPayUrl(
+        upiId: 'rajwada@okicici',
+        hotelName: 'Hotel Rajwada',
+        payeeName: 'Rajwada Hospitality',
+        amount: 485,
+        orderNumber: 'ORD-485',
+      );
+      expect(
+        url,
+        'upi://pay?pa=rajwada%40okicici'.replaceFirst('%40', '@') ==
+                'upi://pay?pa=rajwada@okicici'
+            ? 'upi://pay?pa=rajwada@okicici&pn=Rajwada%20Hospitality&am=485.00&cu=INR&tn=Order%20ORD-485'
+            : '',
+      );
+
+      const hotel = BillHotelProfile(
+        name: 'Hotel Rajwada',
+        upiId: 'rajwada@okicici',
+        upiPayeeName: 'Rajwada Hospitality',
+      );
+
+      final unpaidOrder = BillOrderData.fromVendorOrderJson({
+        'id': 'o-3',
+        'orderNumber': 'ORD-485',
+        'status': 'SERVED',
+        'subtotalAmount': '485.00',
+        'totalAmount': '485.00',
+        'items': const [],
+      });
+      expect(RoyalBillService.shouldShowBillUpiQr(hotel, unpaidOrder), isTrue);
+
+      final unpaidHtml = RoyalBillService.buildRoyalLetterheadHtml(
+        hotel: hotel,
+        order: unpaidOrder,
+        upiQrSvg: '<svg><rect width="10" height="10"/></svg>',
+      );
+      expect(unpaidHtml, contains('Scan &amp; Pay Exact ₹485.00'));
+      expect(unpaidHtml, contains('rajwada@okicici'));
+      expect(unpaidHtml, contains('0% Commission'));
+
+      final paidOrder = BillOrderData.fromVendorOrderJson({
+        'id': 'o-4',
+        'orderNumber': 'ORD-486',
+        'status': 'PAID',
+        'subtotalAmount': '485.00',
+        'totalAmount': '485.00',
+        'items': const [],
+      });
+      expect(RoyalBillService.shouldShowBillUpiQr(hotel, paidOrder), isFalse);
+      final paidHtml = RoyalBillService.buildRoyalLetterheadHtml(
+        hotel: hotel,
+        order: paidOrder,
+        upiQrSvg: '<svg></svg>',
+      );
+      expect(paidHtml, isNot(contains('Scan &amp; Pay Exact')));
+    });
   });
 }

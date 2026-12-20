@@ -78,6 +78,17 @@ const mergeOrderSchema = z.object({
   sourceOrderId: z.string().uuid('Valid sourceOrderId is required'),
 });
 
+const orderItemIdParamSchema = z.object({
+  id: z.string().uuid('Invalid order UUID'),
+  itemId: z.string().uuid('Invalid order item UUID'),
+});
+
+const adjustOrderItemSchema = z.object({
+  quantity: z.coerce.number().int().min(0).max(99),
+  reason: z.string().trim().min(2, 'Return or adjustment reason is required').max(200),
+  restoreStock: z.boolean().optional().default(true),
+});
+
 module.exports = {
   updateOrderStatusSchema,
   assignWaiterSchema,
@@ -85,4 +96,6 @@ module.exports = {
   quickOrderSchema,
   markKhataSchema,
   mergeOrderSchema,
+  orderItemIdParamSchema,
+  adjustOrderItemSchema,
 };

@@ -9,6 +9,7 @@ import 'package:hotel_management/core/utils/input_validators.dart';
 import 'package:hotel_management/core/widgets/animated_logout_button.dart';
 import 'package:hotel_management/core/widgets/app_button.dart';
 import 'package:hotel_management/core/widgets/app_card.dart';
+import 'package:hotel_management/core/widgets/app_dialog.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_svg_icon.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
@@ -48,6 +49,7 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
   final _stateCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
+  final _googleReviewCtrl = TextEditingController();
   List<String> _logoImages = [];
   List<String> _bannerImages = [];
   List<String> _hotelImages = [];
@@ -79,6 +81,7 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
     _stateCtrl.dispose();
     _phoneCtrl.dispose();
     _emailCtrl.dispose();
+    _googleReviewCtrl.dispose();
     super.dispose();
   }
 
@@ -350,6 +353,15 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
   }
 
   Future<void> _deleteCoupon(Map<String, dynamic> coupon) async {
+    final code = coupon['code']?.toString() ?? 'this coupon';
+    final confirmed = await AppDialog.showConfirmation(
+      context,
+      title: 'Delete Coupon?',
+      message: 'Delete coupon "$code"? Customers will no longer be able to apply it.',
+      confirmLabel: 'Delete',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
     try {
       await _api.delete<Map<String, dynamic>>(
         '/vendor/coupons/${coupon['id']}',
@@ -392,6 +404,9 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               _stateCtrl.text.trim().isEmpty ? null : _stateCtrl.text.trim(),
           'phone': phone.isEmpty ? null : phone,
           'email': email.isEmpty ? null : email,
+          'googleReviewUrl': _googleReviewCtrl.text.trim().isEmpty
+              ? null
+              : _googleReviewCtrl.text.trim(),
           'logoUrl': _logoImages.isNotEmpty ? _logoImages.first : null,
           'coverImageUrl':
               _bannerImages.isNotEmpty ? _bannerImages.first : null,
@@ -508,6 +523,14 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: _googleReviewCtrl,
+            label: 'Google Maps Review Link (for 5★ Review Booster)',
+            hintText: 'https://g.page/r/your-hotel-id/review',
+            prefixIcon: Icons.star_rate_rounded,
+            keyboardType: TextInputType.url,
           ),
           const SizedBox(height: AppSpacing.md),
           AppButton(
@@ -758,6 +781,8 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               (data['phone'] ?? data['ownerMobile'] ?? '').toString();
           _emailCtrl.text =
               (data['email'] ?? data['ownerEmail'] ?? '').toString();
+          _googleReviewCtrl.text =
+              (data['googleReviewUrl'] ?? '').toString();
           _logoImages = logo.isNotEmpty ? [logo] : [];
           _bannerImages = banner.isNotEmpty ? [banner] : [];
           _hotelImages = imgs;
