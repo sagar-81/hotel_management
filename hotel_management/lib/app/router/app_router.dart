@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hotel_management/app/router/app_routes.dart';
 import 'package:hotel_management/core/constants/app_constants.dart';
+import 'package:hotel_management/core/utils/web_history_guard.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_svg_icon.dart';
@@ -139,8 +140,14 @@ class AppRouterDelegate extends RouterDelegate<Uri>
       );
     }
 
-    if (AppRoutes.isQrRoute(path)) {
-      final qr = QrDeepLinkData.tryParse(_currentUri) ?? _pendingQrData;
+    if (AppRoutes.isQrRoute(path) || AppRoutes.isDineRoute(path)) {
+      QrDeepLinkData? qr = QrDeepLinkData.tryParse(_currentUri) ?? _pendingQrData;
+      if (qr == null && AppRoutes.isDineRoute(path)) {
+        final sessionPath = WebHistoryGuard.readValidDiningSessionPath();
+        if (sessionPath != null) {
+          qr = QrDeepLinkData.tryParse(Uri.parse(sessionPath));
+        }
+      }
       return HotelMenuPage(
         qrData: qr,
         isGuestMode: state is! AuthAuthenticated,

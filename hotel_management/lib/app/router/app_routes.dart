@@ -47,8 +47,9 @@ abstract final class AppRoutes {
   static const String adminAuditLogs = '/admin/audit-logs';
   static const String adminSupport = '/admin/support';
 
-  // QR ordering deep-link prefix: /qr/:hotelId/:tableId
+  // QR ordering deep-link prefix: /qr/:hotelId/:tableId and masked session route /dine
   static const String qrPrefix = '/qr';
+  static const String dineSession = '/dine';
 
   static bool isAuthRoute(String path) {
     return path == login || path == customerRegister || path == forgotPassword;
@@ -62,6 +63,8 @@ abstract final class AppRoutes {
 
   static bool isQrRoute(String path) =>
       path == qrPrefix || path.startsWith('$qrPrefix/');
+
+  static bool isDineRoute(String path) => path == dineSession;
 
   static String homeForRole(UserRole role) {
     return switch (role) {
@@ -137,7 +140,9 @@ abstract final class AppRouteGuard {
 
     final isAuthenticated = authState is AuthAuthenticated;
     if (!isAuthenticated) {
-      if (AppRoutes.isAuthRoute(location) || AppRoutes.isQrRoute(location)) {
+      if (AppRoutes.isAuthRoute(location) ||
+          AppRoutes.isQrRoute(location) ||
+          AppRoutes.isDineRoute(location)) {
         return null;
       }
       return AppRoutes.login;

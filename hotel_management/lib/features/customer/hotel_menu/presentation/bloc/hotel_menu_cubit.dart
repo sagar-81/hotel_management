@@ -7,6 +7,7 @@ import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
+import 'package:hotel_management/core/utils/web_history_guard.dart';
 import 'package:hotel_management/features/customer/hotel_menu/data/models/hotel_menu_models.dart';
 import 'package:hotel_management/features/customer/hotel_menu/presentation/bloc/hotel_menu_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -161,6 +162,13 @@ class HotelMenuCubit extends Cubit<HotelMenuState> {
           hotelHistory: history,
         ),
       );
+
+      if (qr.publicToken != null && qr.publicToken!.isNotEmpty) {
+        WebHistoryGuard.saveDiningSession('/qr/${qr.publicToken}');
+      } else if (qr.hotelId.isNotEmpty && qr.tableId.isNotEmpty) {
+        WebHistoryGuard.saveDiningSession('/qr/${qr.hotelId}/${qr.tableId}');
+      }
+      WebHistoryGuard.maskQrUrlFromHistory();
 
       if (hotel.id.isNotEmpty) {
         await RealtimeSocketService.connect(hotelId: hotel.id);
