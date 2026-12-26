@@ -114,6 +114,19 @@ class OrderController {
     }
   }
 
+  async addPrepTime(req, res, next) {
+    try {
+      const updated = await orderService.addExtraPrepTime(
+        req.tenantId,
+        String(req.params.id),
+        Number(req.body.extraMinutes),
+      );
+      sendSuccess(res, updated, 'Estimated waiting time updated');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async transferTable(req, res, next) {
     try {
       const updated = await orderService.transferOrderTable(

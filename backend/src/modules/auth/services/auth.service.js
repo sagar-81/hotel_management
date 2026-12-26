@@ -81,7 +81,26 @@ class AuthService {
       throw new ForbiddenError('Account is deactivated');
     }
 
-    const hotelId = await this.resolveHotelContext(user.id, user.role);
+    const membership = [
+      UserRole.HOTEL_VENDOR,
+      UserRole.WAITER,
+      UserRole.KITCHEN_STAFF,
+    ].includes(user.role)
+      ? await this.repo.findActiveHotelMembershipForUser(user.id)
+      : null;
+    const hotelId = membership ? membership.hotelId : null;
+    if (
+      [
+        UserRole.HOTEL_VENDOR,
+        UserRole.WAITER,
+        UserRole.KITCHEN_STAFF,
+      ].includes(user.role) &&
+      !hotelId
+    ) {
+      throw new ForbiddenError(
+        'Staff/Vendor account is not assigned to an active hotel',
+      );
+    }
     const tokens = await this.issueSessionTokens(
       user.id,
       user.email,
@@ -93,7 +112,7 @@ class AuthService {
     await this.repo.updateLastLogin(user.id);
 
     return {
-      user: toAuthUserView(user, hotelId),
+      user: toAuthUserView(user, hotelId, membership),
       tokens,
     };
   }
@@ -221,15 +240,16 @@ class AuthService {
       throw new UnauthorizedError('User account not found or inactive');
     }
 
-    const hotelId = [
+    const membership = [
       UserRole.HOTEL_VENDOR,
       UserRole.WAITER,
       UserRole.KITCHEN_STAFF,
     ].includes(user.role)
-      ? await this.repo.findActiveHotelIdForUser(user.id)
+      ? await this.repo.findActiveHotelMembershipForUser(user.id)
       : null;
+    const hotelId = membership ? membership.hotelId : null;
 
-    return toAuthUserView(user, hotelId);
+    return toAuthUserView(user, hotelId, membership);
   }
 
   async forgotPassword(email) {

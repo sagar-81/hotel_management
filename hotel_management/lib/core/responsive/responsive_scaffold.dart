@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/responsive/responsive_breakpoints.dart';
+import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/widgets/animated_logout_button.dart';
 import 'package:hotel_management/core/widgets/app_brand_icon.dart';
@@ -28,7 +29,7 @@ class ResponsiveNavDestination {
 /// Adaptive navigation scaffold:
 /// - Mobile (<600px): Bottom [NavigationBar] (+ [Drawer] when >5 destinations).
 /// - Tablet (600–1023px): [NavigationRail].
-/// - Web/Desktop (>=1024px): Persistent sidebar navigation.
+/// - Web/Desktop (>=1024px): Collapsible persistent SaaS sidebar + top bar.
 class ResponsiveScaffold extends StatelessWidget {
   const ResponsiveScaffold({
     required this.title,
@@ -85,6 +86,7 @@ class ResponsiveScaffold extends StatelessWidget {
       ),
       ScreenSize.tablet => _TabletScaffold(
         title: title,
+        portalLabel: portalLabel,
         destinations: destinations,
         selectedIndex: _selectedIndex,
         onSelectRoute: onSelectRoute,
@@ -119,7 +121,7 @@ class ResponsiveScaffold extends StatelessWidget {
   }
 }
 
-class _DesktopScaffold extends StatelessWidget {
+class _DesktopScaffold extends StatefulWidget {
   const _DesktopScaffold({
     required this.title,
     required this.portalLabel,
@@ -145,44 +147,113 @@ class _DesktopScaffold extends StatelessWidget {
   final List<Widget>? extraActions;
 
   @override
+  State<_DesktopScaffold> createState() => _DesktopScaffoldState();
+}
+
+class _DesktopScaffoldState extends State<_DesktopScaffold> {
+  bool _collapsed = false;
+
+  @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: Row(
         children: [
-          _GradientDrawerContainer(
-            width: 268,
-            portalLabel: portalLabel,
-            userName: userName,
-            userSubtitle: userSubtitle,
-            destinations: destinations,
-            selectedRoute: selectedRoute,
-            onSelectRoute: onSelectRoute,
-            onLogout: onLogout,
+          _SaasSidebar(
+            width: _collapsed
+                ? AppSpacing.sidebarCollapsedWidth
+                : AppSpacing.sidebarExpandedWidth,
+            collapsed: _collapsed,
+            onToggleCollapse: () => setState(() => _collapsed = !_collapsed),
+            portalLabel: widget.portalLabel,
+            userName: widget.userName,
+            userSubtitle: widget.userSubtitle,
+            destinations: widget.destinations,
+            selectedRoute: widget.selectedRoute,
+            onSelectRoute: widget.onSelectRoute,
+            onLogout: widget.onLogout,
           ),
           Expanded(
             child: Column(
               children: [
-                AppBar(
-                  title: Text(title),
-                  actions: [
-                    if (extraActions != null) ...extraActions!,
-                    const Padding(
-                      padding: EdgeInsets.only(right: AppSpacing.xs),
-                      child: Center(child: LanguageSwitcher()),
+                Container(
+                  height: 64,
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                  decoration: const BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border(
+                      bottom: BorderSide(color: AppColors.border, width: 1),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: AppSpacing.md),
-                      child: Center(
-                        child: AnimatedLogoutButton(
-                          tooltip: 'Logout & Exit',
-                          onTap: onLogout,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                widget.title,
+                                style: textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Flexible(
+                              fit: FlexFit.loose,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryContainer,
+                                  borderRadius: BorderRadius.circular(
+                                    AppSpacing.radiusFull,
+                                  ),
+                                  border: Border.all(
+                                    color: const Color(0xFFBFDBFE),
+                                  ),
+                                ),
+                                child: Text(
+                                  widget.portalLabel,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+                      if (widget.extraActions != null)
+                        Flexible(
+                          fit: FlexFit.loose,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: widget.extraActions!,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(width: AppSpacing.xs),
+                      const LanguageSwitcher(),
+                      const SizedBox(width: AppSpacing.sm),
+                      AnimatedLogoutButton(
+                        tooltip: 'Logout & Exit',
+                        onTap: widget.onLogout,
+                      ),
+                    ],
+                  ),
                 ),
-                const Divider(height: 1),
-                Expanded(child: body),
+                Expanded(child: widget.body),
               ],
             ),
           ),
@@ -192,8 +263,9 @@ class _DesktopScaffold extends StatelessWidget {
   }
 }
 
-class _GradientDrawerContainer extends StatelessWidget {
-  const _GradientDrawerContainer({
+class _SaasSidebar extends StatelessWidget {
+  const _SaasSidebar({
+    required this.width,
     required this.portalLabel,
     required this.userName,
     required this.userSubtitle,
@@ -201,12 +273,14 @@ class _GradientDrawerContainer extends StatelessWidget {
     required this.selectedRoute,
     required this.onSelectRoute,
     required this.onLogout,
-    this.width,
-    this.compactLogout = true,
+    this.collapsed = false,
+    this.onToggleCollapse,
     this.closeDrawerOnTap = false,
   });
 
-  final double? width;
+  final double width;
+  final bool collapsed;
+  final VoidCallback? onToggleCollapse;
   final String portalLabel;
   final String userName;
   final String userSubtitle;
@@ -214,245 +288,336 @@ class _GradientDrawerContainer extends StatelessWidget {
   final String selectedRoute;
   final ValueChanged<String> onSelectRoute;
   final VoidCallback onLogout;
-  final bool compactLogout;
   final bool closeDrawerOnTap;
+
+  String get _initials {
+    final parts = userName.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return 'U';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
       width: width,
       decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF1D4ED8)],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x331E3A8A),
-            blurRadius: 24,
-            offset: Offset(4, 0),
-          ),
-        ],
+        color: AppColors.surface,
+        border: Border(right: BorderSide(color: AppColors.border, width: 1)),
       ),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = collapsed || constraints.maxWidth < 160;
+          return SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  height: 64,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isNarrow ? 8 : AppSpacing.md,
+                  ),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: AppColors.border, width: 1),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: isNarrow
+                        ? MainAxisAlignment.center
+                        : MainAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const AppBrandIcon(size: 34),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          AppConstants.appName,
-                          style: textTheme.titleLarge?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
+                      const AppBrandIcon(size: 30),
+                      if (!isNarrow) ...[
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            AppConstants.appName,
+                            style: textTheme.titleLarge?.copyWith(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
+                      ],
+                      if (onToggleCollapse != null)
+                        InkWell(
+                          onTap: onToggleCollapse,
+                          borderRadius: BorderRadius.circular(8),
+                          child: Tooltip(
+                            message: isNarrow
+                                ? 'Expand sidebar'
+                                : 'Collapse sidebar',
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Icon(
+                                isNarrow
+                                    ? Icons.keyboard_double_arrow_right_rounded
+                                    : Icons.keyboard_double_arrow_left_rounded,
+                                size: 18,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.25),
-                      ),
-                    ),
-                    child: Text(
-                      portalLabel,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: Colors.white.withValues(alpha: 0.15)),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.sm,
                 ),
-                itemCount: destinations.length,
-                itemBuilder: (context, index) {
-                  final item = destinations[index];
-                  final selected = item.route == selectedRoute;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-                    child: Container(
-                      decoration: selected
-                          ? BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  Colors.white.withValues(alpha: 0.24),
-                                  Colors.white.withValues(alpha: 0.12),
-                                ],
-                              ),
-                              borderRadius: BorderRadius.circular(
-                                AppSpacing.radiusMd,
-                              ),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.35),
-                              ),
-                            )
-                          : null,
-                      child: ListTile(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppSpacing.radiusMd,
-                          ),
-                        ),
+                Expanded(
+                  child: ListView.builder(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isNarrow ? 8 : AppSpacing.sm,
+                      vertical: AppSpacing.sm,
+                    ),
+                    itemCount: destinations.length,
+                    itemBuilder: (context, index) {
+                      final item = destinations[index];
+                      final selected = item.route == selectedRoute;
+                      return _SidebarNavItem(
+                        item: item,
                         selected: selected,
-                        selectedTileColor: Colors.transparent,
-                        leading: item.svgAsset != null
-                            ? AppSvgIcon(
-                                assetPath: item.svgAsset!,
-                                size: 28,
-                                selected: selected,
-                              )
-                            : Icon(
-                                selected
-                                    ? (item.selectedIcon ?? item.icon)
-                                    : item.icon,
-                                color: Colors.white,
-                              ),
-                        title: Text(
-                          item.label,
-                          style: TextStyle(
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selected
-                                ? Colors.white
-                                : Colors.white.withValues(alpha: 0.85),
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: item.badgeCount > 0
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [
-                                      Color(0xFFEF4444),
-                                      Color(0xFFF97316),
-                                    ],
-                                  ),
-                                  borderRadius: BorderRadius.circular(20),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(0xFFEF4444)
-                                          .withValues(alpha: 0.45),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: Text(
-                                  item.badgeCount > 99
-                                      ? '99+'
-                                      : '${item.badgeCount}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              )
-                            : null,
+                        collapsed: isNarrow,
                         onTap: () {
                           if (closeDrawerOnTap) {
                             Navigator.of(context).pop();
                           }
                           onSelectRoute(item.route);
                         },
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            Divider(height: 1, color: Colors.white.withValues(alpha: 0.15)),
-            Container(
-              color: Colors.black.withValues(alpha: 0.14),
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          userName,
-                          style: textTheme.titleSmall?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          userSubtitle,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.78),
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  AnimatedLogoutButton(
-                    compact: compactLogout,
-                    tooltip: 'Logout & Exit',
-                    onTap: () {
-                      if (closeDrawerOnTap) {
-                        Navigator.of(context).pop();
-                      }
-                      onLogout();
+                      );
                     },
                   ),
-                ],
-              ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: EdgeInsets.all(isNarrow ? 8 : AppSpacing.sm),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isNarrow ? 4 : 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: isNarrow
+                        ? Center(
+                            child: Tooltip(
+                              message: '$userName ($portalLabel)',
+                              child: CircleAvatar(
+                                radius: 16,
+                                backgroundColor: AppColors.primaryContainer,
+                                child: Text(
+                                  _initials,
+                                  style: textTheme.labelMedium?.copyWith(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 16,
+                                backgroundColor: AppColors.primaryContainer,
+                                child: Text(
+                                  _initials,
+                                  style: textTheme.labelMedium?.copyWith(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      userName,
+                                      style: textTheme.labelLarge?.copyWith(
+                                        color: AppColors.textPrimary,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      userSubtitle,
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: AppColors.textSecondary,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              AnimatedLogoutButton(
+                                compact: true,
+                                tooltip: 'Logout & Exit',
+                                onTap: () {
+                                  if (closeDrawerOnTap) {
+                                    Navigator.of(context).pop();
+                                  }
+                                  onLogout();
+                                },
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SidebarNavItem extends StatefulWidget {
+  const _SidebarNavItem({
+    required this.item,
+    required this.selected,
+    required this.collapsed,
+    required this.onTap,
+  });
+
+  final ResponsiveNavDestination item;
+  final bool selected;
+  final bool collapsed;
+  final VoidCallback onTap;
+
+  @override
+  State<_SidebarNavItem> createState() => _SidebarNavItemState();
+}
+
+class _SidebarNavItemState extends State<_SidebarNavItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selected;
+    final item = widget.item;
+    final bg = selected
+        ? AppColors.primaryContainer
+        : _hovered
+            ? AppColors.surfaceVariant
+            : Colors.transparent;
+    final fg = selected ? AppColors.primary : AppColors.textSecondary;
+
+    final iconWidget = item.svgAsset != null
+        ? AppSvgIcon(
+            assetPath: item.svgAsset!,
+            size: 22,
+            selected: selected,
+          )
+        : Icon(
+            selected ? (item.selectedIcon ?? item.icon) : item.icon,
+            size: 20,
+            color: fg,
+          );
+
+    final row = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              height: 42,
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.collapsed ? 0 : 12,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                border: selected
+                    ? Border.all(color: const Color(0xFFBFDBFE), width: 1)
+                    : null,
+              ),
+              child: widget.collapsed
+                  ? Center(
+                      child: Badge.count(
+                        count: item.badgeCount,
+                        isLabelVisible: item.badgeCount > 0,
+                        child: iconWidget,
+                      ),
+                    )
+                  : Row(
+                      children: [
+                        iconWidget,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            item.label,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: selected
+                                  ? AppColors.primary
+                                  : AppColors.textPrimary,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (item.badgeCount > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.error,
+                              borderRadius: BorderRadius.circular(
+                                AppSpacing.radiusFull,
+                              ),
+                            ),
+                            child: Text(
+                              item.badgeCount > 99
+                                  ? '99+'
+                                  : '${item.badgeCount}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ),
         ),
       ),
     );
+
+    if (widget.collapsed) {
+      return Tooltip(message: item.label, child: row);
+    }
+    return row;
   }
 }
 
 class _TabletScaffold extends StatelessWidget {
   const _TabletScaffold({
     required this.title,
+    required this.portalLabel,
     required this.destinations,
     required this.selectedIndex,
     required this.onSelectRoute,
@@ -462,6 +627,7 @@ class _TabletScaffold extends StatelessWidget {
   });
 
   final String title;
+  final String portalLabel;
   final List<ResponsiveNavDestination> destinations;
   final int selectedIndex;
   final ValueChanged<String> onSelectRoute;
@@ -479,6 +645,10 @@ class _TabletScaffold extends StatelessWidget {
           child: Center(child: AppBrandIcon(size: 30)),
         ),
         title: Text(title),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
+        ),
         actions: [
           if (extraActions != null) ...extraActions!,
           const Padding(
@@ -518,7 +688,7 @@ class _TabletScaffold extends StatelessWidget {
                                 child: d.svgAsset != null
                                     ? AppSvgIcon(
                                         assetPath: d.svgAsset!,
-                                        size: 26,
+                                        size: 24,
                                         selected: false,
                                       )
                                     : Icon(d.icon),
@@ -529,7 +699,7 @@ class _TabletScaffold extends StatelessWidget {
                                 child: d.svgAsset != null
                                     ? AppSvgIcon(
                                         assetPath: d.svgAsset!,
-                                        size: 28,
+                                        size: 24,
                                         selected: true,
                                       )
                                     : Icon(d.selectedIcon ?? d.icon),
@@ -594,6 +764,10 @@ class _MobileScaffold extends StatelessWidget {
             Expanded(child: Text(title, overflow: TextOverflow.ellipsis)),
           ],
         ),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
+        ),
         actions: [
           if (extraActions != null) ...extraActions!,
           const Padding(
@@ -613,7 +787,8 @@ class _MobileScaffold extends StatelessWidget {
       ),
       drawer: hasDrawer
           ? Drawer(
-              child: _GradientDrawerContainer(
+              child: _SaasSidebar(
+                width: 280,
                 portalLabel: portalLabel,
                 userName: userName,
                 userSubtitle: userSubtitle,
@@ -621,45 +796,49 @@ class _MobileScaffold extends StatelessWidget {
                 selectedRoute: selectedRoute,
                 onSelectRoute: onSelectRoute,
                 onLogout: onLogout,
-                compactLogout: true,
                 closeDrawerOnTap: true,
               ),
             )
           : null,
       body: body,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: bottomIndex,
-        onDestinationSelected: (index) =>
-            onSelectRoute(bottomItems[index].route),
-        destinations: bottomItems
-            .map(
-              (item) => NavigationDestination(
-                icon: Badge.count(
-                  count: item.badgeCount,
-                  isLabelVisible: item.badgeCount > 0,
-                  child: item.svgAsset != null
-                      ? AppSvgIcon(
-                          assetPath: item.svgAsset!,
-                          size: 24,
-                          selected: false,
-                        )
-                      : Icon(item.icon),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border, width: 1)),
+        ),
+        child: NavigationBar(
+          selectedIndex: bottomIndex,
+          onDestinationSelected: (index) =>
+              onSelectRoute(bottomItems[index].route),
+          destinations: bottomItems
+              .map(
+                (item) => NavigationDestination(
+                  icon: Badge.count(
+                    count: item.badgeCount,
+                    isLabelVisible: item.badgeCount > 0,
+                    child: item.svgAsset != null
+                        ? AppSvgIcon(
+                            assetPath: item.svgAsset!,
+                            size: 24,
+                            selected: false,
+                          )
+                        : Icon(item.icon),
+                  ),
+                  selectedIcon: Badge.count(
+                    count: item.badgeCount,
+                    isLabelVisible: item.badgeCount > 0,
+                    child: item.svgAsset != null
+                        ? AppSvgIcon(
+                            assetPath: item.svgAsset!,
+                            size: 24,
+                            selected: true,
+                          )
+                        : Icon(item.selectedIcon ?? item.icon),
+                  ),
+                  label: item.label,
                 ),
-                selectedIcon: Badge.count(
-                  count: item.badgeCount,
-                  isLabelVisible: item.badgeCount > 0,
-                  child: item.svgAsset != null
-                      ? AppSvgIcon(
-                          assetPath: item.svgAsset!,
-                          size: 26,
-                          selected: true,
-                        )
-                      : Icon(item.selectedIcon ?? item.icon),
-                ),
-                label: item.label,
-              ),
-            )
-            .toList(),
+              )
+              .toList(),
+        ),
       ),
     );
   }

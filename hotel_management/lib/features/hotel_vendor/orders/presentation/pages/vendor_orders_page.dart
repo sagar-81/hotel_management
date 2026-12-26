@@ -231,6 +231,34 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     super.dispose();
   }
 
+  Future<void> _addExtraPrepTime(Map<String, dynamic> order, int extraMinutes) async {
+    try {
+      await _api.patch<Map<String, dynamic>>(
+        '${ApiEndpoints.vendorOrders}/${order['id']}/prep-time',
+        data: {'extraMinutes': extraMinutes},
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Added +$extraMinutes min waiting time for Order #${order['orderNumber']}',
+              ),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+      }
+      await _loadOrders(initial: false);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    }
+  }
+
   Future<void> _showAddItemToOrderDialog(Map<String, dynamic> order) async {
     final orderId = order['id']?.toString();
     if (orderId == null || orderId.isEmpty) return;
@@ -649,19 +677,69 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     String nextStatus, {
     Map<String, dynamic>? order,
   }) async {
+    String? chosenPaymentMethod;
     if (nextStatus == 'PAID') {
       final orderNo = order?['orderNumber']?.toString() ?? orderId;
-      final total = order?['totalAmount']?.toString() ?? '';
-      final confirmed = await AppDialog.showConfirmation(
-        context,
-        title: 'Confirm Payment Received?',
-        message: total.isNotEmpty
-            ? 'Mark Order #$orderNo (₹$total) as PAID via Cash/UPI?'
-            : 'Mark Order #$orderNo as PAID via Cash/UPI?',
-        confirmLabel: 'Mark Paid',
-        icon: Icons.payments_outlined,
+      final total = order?['totalAmount']?.toString() ?? '0.00';
+      final method = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Complete Payment • #$orderNo'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Total Bill: ₹$total\nSelect how the customer paid so Galla Cash & UPI count stays exact:',
+                  style: Theme.of(ctx).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.success,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop('CASH'),
+                  icon: const Icon(Icons.payments_rounded),
+                  label: const Text('Cash Payment (गल्ला Cash)'),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop('UPI'),
+                  icon: const Icon(Icons.qr_code_2_rounded),
+                  label: const Text('Online / UPI Payment'),
+                ),
+                if (order != null) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('SPLIT'),
+                    icon: const Icon(Icons.call_split_rounded),
+                    label: const Text('Split Cash + UPI'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
       );
-      if (!confirmed || !mounted) return;
+      if (method == null || !mounted) return;
+      if (method == 'SPLIT' && order != null) {
+        await _splitAndPayDialog(order);
+        return;
+      }
+      chosenPaymentMethod = method;
     } else if (nextStatus == 'CANCELLED' || nextStatus == 'REJECTED') {
       final orderNo = order?['orderNumber']?.toString() ?? orderId;
       final confirmed = await AppDialog.showConfirmation(
@@ -694,6 +772,7 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
         '${ApiEndpoints.vendorOrders}/$orderId/status',
         data: {
           'status': nextStatus,
+          'paymentMethod': ?chosenPaymentMethod,
           'waiterId': ?chosenWaiterId,
         },
       );
@@ -3064,55 +3143,135 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
     final items = (o['items'] as List<dynamic>? ?? [])
         .whereType<Map<String, dynamic>>()
         .toList();
+    final isCancelledOrder = status == 'CANCELLED' || status == 'REJECTED';
+    final isActiveOrder = !isPaid && !isCancelledOrder;
+
+    final Color cardBorderColor = isPaid
+        ? const Color(0xFF059669)
+        : isActiveOrder
+        ? const Color(0xFF2563EB)
+        : const Color(0xFFDC2626);
+
+    final List<Color> stripGradient = isPaid
+        ? const [Color(0xFF065F46), Color(0xFF059669), Color(0xFF10B981)]
+        : isActiveOrder
+        ? const [Color(0xFF1D4ED8), Color(0xFF2563EB), Color(0xFF3B82F6)]
+        : const [Color(0xFF991B1B), Color(0xFFDC2626), Color(0xFFEF4444)];
+
+    final List<Color> cardGradientColors = isPaid
+        ? const [Color(0xFFFFFFFF), Color(0xFFD1FAE5)]
+        : isActiveOrder
+        ? const [Color(0xFFFFFFFF), Color(0xFFDBEAFE)]
+        : const [Color(0xFFFFFFFF), Color(0xFFFEE2E2)];
+
     return AppCard(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xs),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      padding: EdgeInsets.zero,
+      borderColor: cardBorderColor,
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: cardGradientColors,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: stripGradient),
+            ),
+            child: Row(
               children: [
+                Icon(
+                  isPaid
+                      ? Icons.verified_rounded
+                      : isActiveOrder
+                      ? Icons.local_fire_department_rounded
+                      : Icons.cancel_outlined,
+                  size: 16,
+                  color: Colors.white,
+                ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '${isTakeaway ? 'Takeaway / Parcel' : 'Table ${table?['tableNumber'] ?? '-'}'} • #${o['orderNumber'] ?? o['id']}',
-                    style: Theme.of(context).textTheme.titleSmall,
+                    isPaid
+                        ? 'PAYMENT COMPLETED • PAID'
+                        : isActiveOrder
+                        ? 'ACTIVE ORDER • $status'
+                        : 'ORDER $status',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      letterSpacing: 0.4,
+                    ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (isAssignedToMe) ...[
-                  const AppStatusBadge(
-                    label: 'YOUR TABLE',
-                    tone: AppStatusTone.success,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
                   ),
-                  const SizedBox(width: AppSpacing.xs),
-                ],
-                if (isTakeaway) ...[
-                  const AppStatusBadge(
-                    label: 'TAKEAWAY',
-                    tone: AppStatusTone.info,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                  const SizedBox(width: AppSpacing.xs),
-                ],
-                if (o['isCredit'] == true ||
-                    o['paymentMethod'] == 'KHATA') ...[
-                  const AppStatusBadge(
-                    label: 'KHATA (UDHAR)',
-                    tone: AppStatusTone.warning,
+                  child: Text(
+                    isPaid ? 'PAID' : status,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 11,
+                    ),
                   ),
-                  const SizedBox(width: AppSpacing.xs),
-                ],
-                AppStatusBadge(
-                  label: isPaid ? 'PAID' : 'UNPAID',
-                  tone: isPaid ? AppStatusTone.success : AppStatusTone.warning,
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                AppStatusBadge(
-                  label: status,
-                  tone: isPaid || status == 'SERVED'
-                      ? AppStatusTone.success
-                      : AppStatusTone.info,
                 ),
               ],
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${isTakeaway ? 'Takeaway / Parcel' : 'Table ${table?['tableNumber'] ?? '-'}'} • #${o['orderNumber'] ?? o['id']}',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (isAssignedToMe) ...[
+                      const AppStatusBadge(
+                        label: 'YOUR TABLE',
+                        tone: AppStatusTone.success,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                    ],
+                    if (isTakeaway) ...[
+                      const AppStatusBadge(
+                        label: 'TAKEAWAY',
+                        tone: AppStatusTone.info,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                    ],
+                    if (o['isCredit'] == true ||
+                        o['paymentMethod'] == 'KHATA') ...[
+                      const AppStatusBadge(
+                        label: 'KHATA (UDHAR)',
+                        tone: AppStatusTone.warning,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                    ],
+                    AppStatusBadge(
+                      label: isPaid ? 'PAID' : 'UNPAID',
+                      tone: isPaid ? AppStatusTone.error : AppStatusTone.success,
+                    ),
+                  ],
+                ),
             const SizedBox(height: 6),
             Row(
               children: [
@@ -3397,6 +3556,64 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
                   fullWidth: false,
                   onPressed: () => _sendOrderToKitchenWhatsApp(o),
                 ),
+                if (status == 'PENDING' ||
+                    status == 'ACCEPTED' ||
+                    status == 'PREPARING')
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryContainer,
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.timer_outlined,
+                          size: 16,
+                          color: AppColors.primary,
+                        ),
+                        Text(
+                          'ETA: ${(o['estimatedPrepMinutes'] as num?)?.toInt() ?? 10}'
+                          '${((o['extraPrepMinutes'] as num?)?.toInt() ?? 0) > 0 ? '+${o['extraPrepMinutes']}' : ''}m',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        for (final mins in [5, 10, 15])
+                          InkWell(
+                            onTap: () => _addExtraPrepTime(o, mins),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Text(
+                                '+${mins}m',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 if (_isVendor) ...[
                   AppButton(
                     label: 'View Bill',
@@ -3522,6 +3739,8 @@ class _VendorOrdersPageState extends State<VendorOrdersPage> {
             ),
           ],
         ),
+      ),
+        ],
       ),
     );
   }

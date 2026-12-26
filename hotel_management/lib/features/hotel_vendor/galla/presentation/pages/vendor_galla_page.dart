@@ -13,6 +13,7 @@ import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
 import 'package:hotel_management/core/widgets/app_text_field.dart';
+import 'package:hotel_management/core/widgets/dashboard_stat_card.dart';
 
 /// Daily Cash Drawer ("Galla / गल्ला हिशोब") & Mandi Expense Book.
 class VendorGallaPage extends StatefulWidget {
@@ -29,11 +30,30 @@ class _VendorGallaPageState extends State<VendorGallaPage> {
   Map<String, dynamic> _summary = const {};
   List<Map<String, dynamic>> _expenses = [];
   List<Map<String, dynamic>> _history = [];
-  final String _selectedDate = _todayStr();
+  String _selectedDate = _todayStr();
 
-  static String _todayStr() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  static String _fmtDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  static String _todayStr() => _fmtDate(DateTime.now());
+
+  Future<void> _shiftDate(int days) async {
+    final parsed = DateTime.tryParse(_selectedDate) ?? DateTime.now();
+    setState(() => _selectedDate = _fmtDate(parsed.add(Duration(days: days))));
+    await _loadGalla();
+  }
+
+  Future<void> _pickCalendarDate() async {
+    final initial = DateTime.tryParse(_selectedDate) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _selectedDate = _fmtDate(picked));
+    await _loadGalla();
   }
 
   @override
@@ -408,6 +428,33 @@ class _VendorGallaPageState extends State<VendorGallaPage> {
                   fontWeight: FontWeight.w900,
                 ),
               ),
+              Text(
+                'Counts Cash & UPI payments collected on $_selectedDate (based on payment completion time)',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _shiftDate(-1),
+                icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                label: const Text('Prev'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _pickCalendarDate,
+                icon: const Icon(Icons.calendar_month_rounded, size: 18),
+                label: Text(_selectedDate),
+              ),
+              if (_selectedDate != _todayStr())
+                OutlinedButton(
+                  onPressed: () {
+                    setState(() => _selectedDate = _todayStr());
+                    _loadGalla();
+                  },
+                  child: const Text('Today'),
+                ),
+              OutlinedButton.icon(
+                onPressed: () => _shiftDate(1),
+                icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                label: const Text('Next'),
+              ),
               AppStatusBadge(
                 label: isClosed ? 'DAY CLOSED' : 'OPEN',
                 tone: isClosed ? AppStatusTone.success : AppStatusTone.info,
@@ -435,38 +482,60 @@ class _VendorGallaPageState extends State<VendorGallaPage> {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
+          DashboardStatGrid(
+            minCardWidth: 215,
             children: [
-              _GallaMetricCard(
-                title: 'Expected Cash in Galla',
+              DashboardStatCard(
+                label: 'Expected Cash in Galla',
                 value: '₹${s['expectedDrawerCash'] ?? '0.00'}',
-                sub: 'Opening ₹${s['openingCash'] ?? '0.00'} + Cash ₹${s['cashSales'] ?? '0.00'} − Exp ₹${s['cashExpenses'] ?? '0.00'}',
-                colors: const [Color(0xFF1E3A8A), Color(0xFF2563EB)],
+                subtitle:
+                    'Opening ₹${s['openingCash'] ?? '0.00'} + Cash ₹${s['cashSales'] ?? '0.00'} − Exp ₹${s['cashExpenses'] ?? '0.00'}',
+                icon: Icons.point_of_sale_rounded,
+                accentColor: AppColors.primary,
               ),
-              _GallaMetricCard(
-                title: 'Today Net Profit',
+              DashboardStatCard(
+                label: 'Cash Sales (${s['cashOrderCount'] ?? 0} orders)',
+                value: '₹${s['cashSales'] ?? '0.00'}',
+                subtitle: 'Cash Exp: ₹${s['cashExpenses'] ?? '0.00'}',
+                icon: Icons.payments_rounded,
+                accentColor: AppColors.success,
+              ),
+              DashboardStatCard(
+                label: 'Online / UPI Sales (${s['upiOrderCount'] ?? 0} orders)',
+                value: '₹${s['upiSales'] ?? '0.00'}',
+                subtitle: 'UPI Exp: ₹${s['upiExpenses'] ?? '0.00'}',
+                icon: Icons.qr_code_2_rounded,
+                accentColor: AppColors.secondary,
+              ),
+              DashboardStatCard(
+                label:
+                    'Total Collected (${s['totalPaidOrderCount'] ?? 0} orders)',
+                value: '₹${s['totalCollectedSales'] ?? '0.00'}',
+                subtitle:
+                    'Khata (${s['khataOrderCount'] ?? 0}): ₹${s['khataGiven'] ?? '0.00'}',
+                icon: Icons.account_balance_wallet_rounded,
+                accentColor: AppColors.primaryDark,
+              ),
+              DashboardStatCard(
+                label: 'Net Profit ($_selectedDate)',
                 value: '₹${netProfit.toStringAsFixed(2)}',
-                sub: 'Sales ₹${s['totalCollectedSales'] ?? '0.00'} − Expenses ₹${s['totalExpenses'] ?? '0.00'}',
-                colors: netProfit >= 0
-                    ? const [Color(0xFF065F46), Color(0xFF10B981)]
-                    : const [Color(0xFF991B1B), Color(0xFFEF4444)],
-              ),
-              _GallaMetricCard(
-                title: 'UPI Sales & Udhar',
-                value: 'UPI ₹${s['upiSales'] ?? '0.00'}',
-                sub: 'Khata Given: ₹${s['khataGiven'] ?? '0.00'}',
-                colors: const [Color(0xFF7C2D12), Color(0xFFD97706)],
+                subtitle:
+                    'Collected ₹${s['totalCollectedSales'] ?? '0.00'} − Total Exp ₹${s['totalExpenses'] ?? '0.00'}',
+                icon: Icons.trending_up_rounded,
+                accentColor: netProfit >= 0
+                    ? AppColors.success
+                    : AppColors.error,
               ),
               if (isClosed)
-                _GallaMetricCard(
-                  title: 'Actual Counted Cash',
+                DashboardStatCard(
+                  label: 'Actual Counted Cash',
                   value: '₹${s['actualDrawerCash'] ?? '0.00'}',
-                  sub: 'Difference: ${variance >= 0 ? '+' : ''}₹${variance.toStringAsFixed(2)}',
-                  colors: variance.abs() < 1
-                      ? const [Color(0xFF0F766E), Color(0xFF14B8A6)]
-                      : const [Color(0xFF92400E), Color(0xFFF59E0B)],
+                  subtitle:
+                      'Difference: ${variance >= 0 ? '+' : ''}₹${variance.toStringAsFixed(2)}',
+                  icon: Icons.verified_rounded,
+                  accentColor: variance.abs() < 1
+                      ? AppColors.success
+                      : AppColors.warning,
                 ),
             ],
           ),
@@ -566,59 +635,6 @@ class _VendorGallaPageState extends State<VendorGallaPage> {
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _GallaMetricCard extends StatelessWidget {
-  const _GallaMetricCard({
-    required this.title,
-    required this.value,
-    required this.sub,
-    required this.colors,
-  });
-
-  final String title;
-  final String value;
-  final String sub;
-  final List<Color> colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 260,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: colors),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            sub,
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
-          ),
         ],
       ),
     );

@@ -35,6 +35,7 @@ abstract final class AppRoutes {
   static const String vendorGalla = '/vendor/galla';
   static const String vendorStaffPayroll = '/vendor/staff-payroll';
   static const String vendorGuestRecall = '/vendor/guest-recall';
+  static const String vendorSubVendors = '/vendor/sub-vendors';
   static const String vendorStaffProfile = '/vendor/staff-profile';
 
   // Super Admin routes

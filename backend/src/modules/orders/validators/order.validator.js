@@ -78,6 +78,10 @@ const mergeOrderSchema = z.object({
   sourceOrderId: z.string().uuid('Valid sourceOrderId is required'),
 });
 
+const addPrepTimeSchema = z.object({
+  extraMinutes: z.coerce.number().int().min(1).max(120),
+});
+
 const orderItemIdParamSchema = z.object({
   id: z.string().uuid('Invalid order UUID'),
   itemId: z.string().uuid('Invalid order item UUID'),
@@ -96,6 +100,7 @@ module.exports = {
   quickOrderSchema,
   markKhataSchema,
   mergeOrderSchema,
+  addPrepTimeSchema,
   orderItemIdParamSchema,
   adjustOrderItemSchema,
 };

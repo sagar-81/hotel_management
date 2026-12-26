@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 
-/// Reusable elevated surface card with gradient support, crisp border, and optional tap.
-class AppCard extends StatelessWidget {
+/// Reusable SaaS surface card with crisp border, subtle shadow, and desktop hover feedback.
+class AppCard extends StatefulWidget {
   const AppCard({
     required this.child,
     super.key,
@@ -11,6 +12,7 @@ class AppCard extends StatelessWidget {
     this.backgroundColor,
     this.borderColor,
     this.gradient,
+    this.radius,
   });
 
   final Widget child;
@@ -19,45 +21,61 @@ class AppCard extends StatelessWidget {
   final Color? backgroundColor;
   final Color? borderColor;
   final Gradient? gradient;
+  final double? radius;
+
+  @override
+  State<AppCard> createState() => _AppCardState();
+}
+
+class _AppCardState extends State<AppCard> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(AppSpacing.radiusMd);
-    final effectiveGradient =
-        gradient ??
-        (backgroundColor == null
-            ? const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFFFFFFF), Color(0xFFF1F6FF)],
-              )
-            : null);
+    final borderRadius = BorderRadius.circular(
+      widget.radius ?? AppSpacing.radiusMd,
+    );
+    final isInteractive = widget.onTap != null;
+    final defaultBorder = widget.borderColor ?? AppColors.border;
+    final effectiveBorder = (_hovered && isInteractive)
+        ? AppColors.primary.withValues(alpha: 0.45)
+        : defaultBorder;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: effectiveGradient == null ? backgroundColor : null,
-        gradient: effectiveGradient,
-        borderRadius: radius,
-        border: Border.all(
-          color: borderColor ?? const Color(0xFFD6E3FF),
-          width: 0.9,
+    return MouseRegion(
+      cursor: isInteractive ? SystemMouseCursors.click : MouseCursor.defer,
+      onEnter: isInteractive ? (_) => setState(() => _hovered = true) : null,
+      onExit: isInteractive ? (_) => setState(() => _hovered = false) : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: widget.gradient == null
+              ? (widget.backgroundColor ?? AppColors.surface)
+              : null,
+          gradient: widget.gradient,
+          borderRadius: borderRadius,
+          border: Border.all(color: effectiveBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: (_hovered && isInteractive)
+                  ? const Color(0x142563EB)
+                  : AppColors.shadow,
+              blurRadius: (_hovered && isInteractive) ? 18 : 10,
+              offset: Offset(0, (_hovered && isInteractive) ? 6 : 2),
+            ),
+          ],
         ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x141E3A8A),
-            blurRadius: 22,
-            offset: Offset(0, 8),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: borderRadius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: borderRadius,
+            hoverColor: AppColors.primary.withValues(alpha: 0.03),
+            splashColor: AppColors.primary.withValues(alpha: 0.06),
+            child: Padding(padding: widget.padding, child: widget.child),
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: radius,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: radius,
-          child: Padding(padding: padding, child: child),
         ),
       ),
     );

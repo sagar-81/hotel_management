@@ -46,8 +46,80 @@ class VoiceOrderService {
     'पाँच': 5,
   };
 
+  static const Set<String> _fillerWords = {
+    'please',
+    'give',
+    'me',
+    'add',
+    'order',
+    'plate',
+    'plates',
+    'bowl',
+    'bowls',
+    'cup',
+    'cups',
+    'chahiye',
+    'dya',
+    'pahije',
+    'dena',
+    'ek',
+    'don',
+    'do',
+    'teen',
+    'char',
+    'paach',
+    'panch',
+    'one',
+    'two',
+    'three',
+    'four',
+    'five',
+  };
+
+  static String _phoneticNorm(String input) {
+    var s = input.toLowerCase().trim();
+    s = s.replaceAll(RegExp(r'[^a-z0-9\u0900-\u097f]+'), '');
+    // Collapse common Indian-English speech transcription variations
+    s = s
+        .replaceAll('ee', 'i')
+        .replaceAll('oo', 'u')
+        .replaceAll('aa', 'a')
+        .replaceAll('ph', 'f')
+        .replaceAll('sh', 's')
+        .replaceAll('th', 't')
+        .replaceAll('dh', 'd')
+        .replaceAll('bh', 'b')
+        .replaceAll('gh', 'g')
+        .replaceAll('kh', 'k')
+        .replaceAll(RegExp(r'(.)\1+'), r'$1');
+    return s;
+  }
+
+  static int _editDistance(String a, String b) {
+    if (a == b) return 0;
+    if (a.isEmpty) return b.length;
+    if (b.isEmpty) return a.length;
+    final prev = List<int>.generate(b.length + 1, (i) => i);
+    final curr = List<int>.filled(b.length + 1, 0);
+    for (var i = 1; i <= a.length; i++) {
+      curr[0] = i;
+      for (var j = 1; j <= b.length; j++) {
+        final cost = a[i - 1] == b[j - 1] ? 0 : 1;
+        curr[j] = [
+          curr[j - 1] + 1,
+          prev[j] + 1,
+          prev[j - 1] + cost,
+        ].reduce((x, y) => x < y ? x : y);
+      }
+      for (var j = 0; j <= b.length; j++) {
+        prev[j] = curr[j];
+      }
+    }
+    return prev[b.length];
+  }
+
   /// Parses spoken/typed text like "2 Paneer Tikka, 1 Dal Tadka less spicy"
-  /// against the hotel's live menu (supports English + regional `nameLocal`).
+  /// against the hotel's live menu with phonetic + fuzzy matching.
   static List<ParsedVoiceDish> parseSpokenOrder(
     String rawText,
     List<MenuProduct> products,
@@ -81,40 +153,72 @@ class VoiceOrderService {
 
     final results = <ParsedVoiceDish>[];
     for (final seg in segments) {
-      final tokens = seg.toLowerCase().split(RegExp(r'\s+'));
+      final rawTokens = seg.toLowerCase().split(RegExp(r'\s+'));
       int qty = 1;
-      if (tokens.isNotEmpty) {
-        final numVal = int.tryParse(tokens.first) ?? _wordNums[tokens.first];
+      for (final tok in rawTokens.take(2)) {
+        final numVal = int.tryParse(tok) ?? _wordNums[tok];
         if (numVal != null && numVal >= 1 && numVal <= 20) {
           qty = numVal;
+          break;
         }
       }
+
+      final spokenWords = rawTokens
+          .where((t) => t.length >= 2 && !_fillerWords.contains(t) && int.tryParse(t) == null)
+          .toList();
+      final spokenNormWords = spokenWords.map(_phoneticNorm).where((w) => w.isNotEmpty).toList();
 
       MenuProduct? best;
       int bestScore = 0;
       final segLower = seg.toLowerCase();
+      final segPhonetic = _phoneticNorm(segLower);
+
       for (final p in products) {
         if (p.isDisabled) continue;
         final name = p.name.toLowerCase();
         final local = (p.nameLocal ?? '').toLowerCase();
         int score = 0;
+
         if (segLower.contains(name) ||
             (local.isNotEmpty && segLower.contains(local))) {
+          score = 120 + name.length;
+        } else if (segPhonetic.contains(_phoneticNorm(name)) &&
+            _phoneticNorm(name).length >= 3) {
           score = 100 + name.length;
         } else {
-          final words = name
+          final prodWords = name
               .split(RegExp(r'\s+'))
-              .where((w) => w.length >= 3)
+              .where((w) => w.length >= 2)
               .toList();
-          for (final w in words) {
-            if (segLower.contains(w)) score += 10 + w.length;
+          for (final pw in prodWords) {
+            if (segLower.contains(pw)) {
+              score += 14 + pw.length;
+              continue;
+            }
+            final pwNorm = _phoneticNorm(pw);
+            if (pwNorm.length < 3) continue;
+            for (final swNorm in spokenNormWords) {
+              if (swNorm == pwNorm) {
+                score += 14 + pw.length;
+                break;
+              }
+              final maxDist = pwNorm.length >= 6 ? 2 : 1;
+              if ((swNorm.length - pwNorm.length).abs() <= maxDist &&
+                  _editDistance(swNorm, pwNorm) <= maxDist) {
+                score += 10 + pw.length;
+                break;
+              }
+            }
           }
           if (local.isNotEmpty) {
-            for (final w in local.split(RegExp(r'\s+'))) {
-              if (w.length >= 2 && segLower.contains(w)) score += 12;
+            for (final lw in local.split(RegExp(r'\s+'))) {
+              if (lw.length >= 2 && segLower.contains(lw)) {
+                score += 14;
+              }
             }
           }
         }
+
         if (score > bestScore) {
           bestScore = score;
           best = p;

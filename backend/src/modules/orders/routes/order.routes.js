@@ -13,6 +13,7 @@ const {
   assignWaiterSchema,
   markKhataSchema,
   mergeOrderSchema,
+  addPrepTimeSchema,
   orderItemIdParamSchema,
   quickOrderSchema,
   transferTableSchema,
@@ -116,6 +117,13 @@ router.patch(
   authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.ADMIN),
   validateRequest({ params: orderItemIdParamSchema, body: adjustOrderItemSchema }),
   (req, res, next) => orderController.adjustItemQuantity(req, res, next),
+);
+
+router.patch(
+  '/:id/prep-time',
+  authorizeRoles(UserRole.HOTEL_VENDOR, UserRole.WAITER, UserRole.ADMIN),
+  validateRequest({ params: uuidParamSchema, body: addPrepTimeSchema }),
+  (req, res, next) => orderController.addPrepTime(req, res, next),
 );
 
 module.exports = { vendorOrderRoutes: router };

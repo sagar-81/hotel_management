@@ -32,6 +32,7 @@ const {
   authenticate,
   authorizeRoles,
   requireTenantAccess,
+  requireVendorPermission,
 } = require('../../../core/middleware/auth.middleware');
 const { validateRequest } = require('../../../core/middleware/validate.middleware');
 const {
@@ -68,6 +69,20 @@ const requireManagerOrAdmin = authorizeRoles(
 
 const requireManagerOnWrite = (req, res, next) =>
   req.method === 'GET' ? next() : requireManagerOrAdmin(req, res, next);
+
+function enforceModulePermission(moduleKey) {
+  return (req, res, next) => {
+    const action =
+      req.method === 'GET'
+        ? 'view'
+        : req.method === 'POST'
+          ? 'add'
+          : req.method === 'DELETE'
+            ? 'delete'
+            : 'edit';
+    return requireVendorPermission(moduleKey, action)(req, res, next);
+  };
+}
 
 function formatStaffView(record) {
   const plain = record.toJSON ? record.toJSON() : { ...record };
@@ -896,11 +911,11 @@ router.delete('/waiters/:id', requireManagerOrAdmin, async (req, res, next) => {
   }
 });
 
-router.use('/categories', requireManagerOnWrite, categoryRoutes);
-router.use('/products', requireManagerOnWrite, productRoutes);
-router.use('/tables', requireManagerOnWrite, tableRoutes);
-router.use('/orders', vendorOrderRoutes);
-router.use('/payments', requireManagerOrAdmin, vendorPaymentRoutes);
+router.use('/categories', requireManagerOnWrite, enforceModulePermission('menu'), categoryRoutes);
+router.use('/products', requireManagerOnWrite, enforceModulePermission('menu'), productRoutes);
+router.use('/tables', requireManagerOnWrite, enforceModulePermission('tables'), tableRoutes);
+router.use('/orders', enforceModulePermission('orders'), vendorOrderRoutes);
+router.use('/payments', requireManagerOrAdmin, enforceModulePermission('payments'), vendorPaymentRoutes);
 
 router.get('/khata', requireManagerOrAdmin, async (req, res, next) => {
   try {
@@ -1117,7 +1132,221 @@ router.post('/products/translate-local', requireManagerOrAdmin, async (req, res,
   }
 });
 router.use('/notifications', vendorNotificationRoutes);
-router.use('/reports', requireManagerOrAdmin, vendorReportRoutes);
+router.use('/reports', requireManagerOrAdmin, enforceModulePermission('reports'), vendorReportRoutes);
+
+// Sub-Vendor Access & Permissions CRUD
+router.get(
+  '/sub-vendors',
+  requireManagerOrAdmin,
+  enforceModulePermission('subVendors'),
+  async (req, res, next) => {
+    try {
+      const rows = await HotelUser.findAll({
+        where: { hotelId: req.tenantId, isPrimaryOwner: false },
+        include: [
+          {
+            model: User,
+            as: 'user',
+            attributes: ['id', 'fullName', 'email', 'phone', 'isActive', 'role'],
+          },
+        ],
+        order: [['createdAt', 'DESC']],
+      });
+      const list = rows.map((r) => ({
+        id: r.id,
+        userId: r.userId,
+        fullName: r.user?.fullName ?? '',
+        email: r.user?.email ?? '',
+        phone: r.user?.phone ?? null,
+        isActive: Boolean(r.isActive && r.user?.isActive),
+        isPrimaryOwner: Boolean(r.isPrimaryOwner),
+        permissions: r.permissions ?? {},
+        createdAt: r.createdAt,
+      }));
+      sendSuccess(res, list, 'Sub-vendors retrieved successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.post(
+  '/sub-vendors',
+  requireManagerOrAdmin,
+  enforceModulePermission('subVendors'),
+  async (req, res, next) => {
+    try {
+      const fullName = String(req.body?.fullName || '').trim();
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const phone = req.body?.phone ? String(req.body.phone).trim() : null;
+      const password = String(req.body?.password || '');
+      const permissions =
+        req.body?.permissions && typeof req.body.permissions === 'object'
+          ? req.body.permissions
+          : {};
+
+      if (fullName.length < 2) {
+        throw new ValidationError('Full name must be at least 2 characters.');
+      }
+      if (!email.includes('@')) {
+        throw new ValidationError('Valid login email is required.');
+      }
+      if (password.length < 6) {
+        throw new ValidationError('Password must be at least 6 characters.');
+      }
+
+      const existing = await User.findOne({ where: { email } });
+      if (existing) {
+        throw new ConflictError('An account with this email already exists.');
+      }
+
+      const passwordHash = await hashPassword(password);
+      const created = await sequelize.transaction(async (transaction) => {
+        const user = await User.create(
+          {
+            fullName,
+            email,
+            phone,
+            passwordHash,
+            role: UserRole.HOTEL_VENDOR,
+            isActive: true,
+          },
+          { transaction },
+        );
+        const membership = await HotelUser.create(
+          {
+            hotelId: req.tenantId,
+            userId: user.id,
+            isPrimaryOwner: false,
+            isActive: true,
+            permissions,
+          },
+          { transaction },
+        );
+        return { user, membership };
+      });
+
+      sendCreated(
+        res,
+        {
+          id: created.membership.id,
+          userId: created.user.id,
+          fullName: created.user.fullName,
+          email: created.user.email,
+          phone: created.user.phone,
+          isActive: true,
+          isPrimaryOwner: false,
+          permissions: created.membership.permissions ?? {},
+        },
+        'Sub-vendor created successfully',
+      );
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.put(
+  '/sub-vendors/:id',
+  requireManagerOrAdmin,
+  enforceModulePermission('subVendors'),
+  async (req, res, next) => {
+    try {
+      const membership = await HotelUser.findOne({
+        where: {
+          id: String(req.params.id),
+          hotelId: req.tenantId,
+          isPrimaryOwner: false,
+        },
+        include: [{ model: User, as: 'user' }],
+      });
+      if (!membership || !membership.user) {
+        throw new NotFoundError('Sub-vendor not found');
+      }
+
+      const userPatch = {};
+      if (req.body?.fullName !== undefined) {
+        userPatch.fullName = String(req.body.fullName).trim();
+      }
+      if (req.body?.phone !== undefined) {
+        userPatch.phone = req.body.phone ? String(req.body.phone).trim() : null;
+      }
+      if (req.body?.password && String(req.body.password).length >= 6) {
+        userPatch.passwordHash = await hashPassword(String(req.body.password));
+      }
+      if (req.body?.isActive !== undefined) {
+        userPatch.isActive = Boolean(req.body.isActive);
+      }
+
+      const memberPatch = {};
+      if (req.body?.isActive !== undefined) {
+        memberPatch.isActive = Boolean(req.body.isActive);
+      }
+      if (req.body?.permissions && typeof req.body.permissions === 'object') {
+        memberPatch.permissions = req.body.permissions;
+      }
+
+      await sequelize.transaction(async (transaction) => {
+        if (Object.keys(userPatch).length > 0) {
+          await membership.user.update(userPatch, { transaction });
+        }
+        if (Object.keys(memberPatch).length > 0) {
+          await membership.update(memberPatch, { transaction });
+        }
+      });
+
+      sendSuccess(
+        res,
+        {
+          id: membership.id,
+          userId: membership.userId,
+          fullName: membership.user.fullName,
+          email: membership.user.email,
+          phone: membership.user.phone,
+          isActive: Boolean(membership.isActive && membership.user.isActive),
+          isPrimaryOwner: false,
+          permissions: membership.permissions ?? {},
+        },
+        'Sub-vendor updated successfully',
+      );
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+router.delete(
+  '/sub-vendors/:id',
+  requireManagerOrAdmin,
+  enforceModulePermission('subVendors'),
+  async (req, res, next) => {
+    try {
+      const membership = await HotelUser.findOne({
+        where: {
+          id: String(req.params.id),
+          hotelId: req.tenantId,
+          isPrimaryOwner: false,
+        },
+        include: [{ model: User, as: 'user' }],
+      });
+      if (!membership) {
+        throw new NotFoundError('Sub-vendor not found');
+      }
+
+      await sequelize.transaction(async (transaction) => {
+        await membership.update({ isActive: false }, { transaction });
+        if (membership.user) {
+          await membership.user.update({ isActive: false }, { transaction });
+        }
+      });
+
+      sendSuccess(res, { id: membership.id }, 'Sub-vendor removed successfully');
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.use('/', vendorSupportRoutes);
 
 module.exports = { vendorRoutes: router };

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -87,38 +89,91 @@ class OrderProgressCard extends StatelessWidget {
         ? const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFFFFFFFF), Color(0xFFFFECEE)],
+            colors: [Color(0xFFFFFFFF), Color(0xFFFEE2E2)],
           )
         : isPaid
         ? const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFFFFFFFF), Color(0xFFDCFCE7)],
+            colors: [Color(0xFFFFFFFF), Color(0xFFD1FAE5)],
           )
         : const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFFFFFFFF), Color(0xFFE0ECFF)],
+            colors: [Color(0xFFFFFFFF), Color(0xFFDBEAFE)],
           );
 
+    final Color activeAccent = isCancelled
+        ? const Color(0xFFDC2626)
+        : isPaid
+        ? const Color(0xFF059669)
+        : const Color(0xFF2563EB);
+
     return AppCard(
-      borderColor: isCancelled
-          ? AppColors.error
-          : isPaid
-          ? AppColors.success
-          : AppColors.primary.withValues(alpha: 0.45),
+      borderColor: activeAccent,
       gradient: cardGradient,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Container(
+            margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: isCancelled
+                    ? const [
+                        Color(0xFF991B1B),
+                        Color(0xFFDC2626),
+                        Color(0xFFEF4444),
+                      ]
+                    : isPaid
+                    ? const [
+                        Color(0xFF065F46),
+                        Color(0xFF059669),
+                        Color(0xFF10B981),
+                      ]
+                    : const [
+                        Color(0xFF1D4ED8),
+                        Color(0xFF2563EB),
+                        Color(0xFF3B82F6),
+                      ],
+              ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isCancelled
+                      ? Icons.cancel_outlined
+                      : isPaid
+                      ? Icons.verified_rounded
+                      : Icons.local_fire_department_rounded,
+                  size: 16,
+                  color: Colors.white,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    isCancelled
+                        ? 'ORDER $status'
+                        : isPaid
+                        ? 'PAYMENT COMPLETED • PAID'
+                        : 'ACTIVE ORDER • $status',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Row(
             children: [
               CircleAvatar(
-                backgroundColor: isCancelled
-                    ? AppColors.error
-                    : isPaid
-                    ? AppColors.success
-                    : AppColors.primary,
+                backgroundColor: activeAccent,
                 child: Icon(
                   isCancelled
                       ? Icons.cancel_outlined
@@ -169,11 +224,7 @@ class OrderProgressCard extends StatelessWidget {
                 minHeight: 8,
                 backgroundColor: Colors.white,
                 valueColor: AlwaysStoppedAnimation<Color>(
-                  isPaid
-                      ? AppColors.success
-                      : isPaymentPending
-                      ? const Color(0xFFD97706)
-                      : AppColors.primary,
+                  isPaid ? const Color(0xFF059669) : const Color(0xFF2563EB),
                 ),
               ),
             ),
@@ -191,10 +242,8 @@ class OrderProgressCard extends StatelessWidget {
                         size: 20,
                         color: done
                             ? (isPaid
-                                  ? AppColors.success
-                                  : isPaymentPending && i == 4
-                                  ? const Color(0xFFD97706)
-                                  : AppColors.primary)
+                                  ? const Color(0xFF059669)
+                                  : const Color(0xFF2563EB))
                             : Colors.grey.shade400,
                       ),
                       const SizedBox(height: 2),
@@ -203,8 +252,9 @@ class OrderProgressCard extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 11,
-                          fontWeight:
-                              active ? FontWeight.w800 : FontWeight.w500,
+                          fontWeight: active
+                              ? FontWeight.w800
+                              : FontWeight.w500,
                           color: done ? Colors.black87 : Colors.grey.shade500,
                         ),
                       ),
@@ -213,6 +263,12 @@ class OrderProgressCard extends StatelessWidget {
                 );
               }),
             ),
+            if (!isPaid &&
+                !order.isCompletedOrServed &&
+                status.toUpperCase() != 'READY') ...[
+              const SizedBox(height: AppSpacing.md),
+              _LiveWaitingTimerBanner(order: order),
+            ],
           ],
           if (order.waiter != null) ...[
             const SizedBox(height: AppSpacing.md),
@@ -270,9 +326,8 @@ class OrderProgressCard extends StatelessWidget {
                         ),
                         Text(
                           '₹${item.lineTotal}',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
@@ -294,7 +349,10 @@ class OrderProgressCard extends StatelessWidget {
               );
             }),
             const Divider(height: 12),
-            _BillLine(label: 'Item Subtotal', value: '₹${order.subtotalAmount}'),
+            _BillLine(
+              label: 'Item Subtotal',
+              value: '₹${order.subtotalAmount}',
+            ),
             if (discountAmt > 0)
               _BillLine(
                 label: 'Coupon (${order.couponCode ?? 'DISCOUNT'})',
@@ -328,9 +386,9 @@ class OrderProgressCard extends StatelessWidget {
               children: [
                 Text(
                   'Grand Total',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
                 ),
                 Text(
                   '₹$total',
@@ -559,10 +617,7 @@ class OrderProgressCard extends StatelessWidget {
                   uriString: googleReviewUrl!.trim(),
                   displayValue: googleReviewUrl!.trim(),
                 ),
-                icon: const Icon(
-                  Icons.star_rounded,
-                  color: Color(0xFFF59E0B),
-                ),
+                icon: const Icon(Icons.star_rounded, color: Color(0xFFF59E0B)),
                 label: const Text(
                   'Loved our food? Rate Us 5★ on Google',
                   style: TextStyle(fontWeight: FontWeight.w800),
@@ -577,11 +632,7 @@ class OrderProgressCard extends StatelessWidget {
 }
 
 class _BillLine extends StatelessWidget {
-  const _BillLine({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
+  const _BillLine({required this.label, required this.value, this.valueColor});
 
   final String label;
   final String value;
@@ -947,6 +998,136 @@ class _InlineExactUpiQrBoxState extends State<_InlineExactUpiQrBox> {
                   ],
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveWaitingTimerBanner extends StatefulWidget {
+  const _LiveWaitingTimerBanner({required this.order});
+
+  final CustomerOrder order;
+
+  @override
+  State<_LiveWaitingTimerBanner> createState() =>
+      _LiveWaitingTimerBannerState();
+}
+
+class _LiveWaitingTimerBannerState extends State<_LiveWaitingTimerBanner> {
+  Timer? _ticker;
+  DateTime _now = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalMins =
+        widget.order.estimatedPrepMinutes + widget.order.extraPrepMinutes;
+    final createdAt = widget.order.createdAt != null
+        ? (DateTime.tryParse(widget.order.createdAt!)?.toLocal() ?? _now)
+        : _now;
+    final targetAt =
+        widget.order.estimatedReadyAt?.toLocal() ??
+        createdAt.add(Duration(minutes: totalMins));
+    final remaining = targetAt.difference(_now);
+    final totalSpanSecs = targetAt
+        .difference(createdAt)
+        .inSeconds
+        .clamp(60, 14400);
+    final elapsedSecs = _now
+        .difference(createdAt)
+        .inSeconds
+        .clamp(0, totalSpanSecs);
+    final progress = (elapsedSecs / totalSpanSecs).clamp(0.05, 1.0);
+    final isOverdue = remaining.inSeconds <= 0;
+
+    final remMins = isOverdue ? 0 : remaining.inMinutes;
+    final remSecs = isOverdue ? 0 : (remaining.inSeconds % 60);
+    final countdownText =
+        '${remMins.toString().padLeft(2, '0')}:${remSecs.toString().padLeft(2, '0')}';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isOverdue
+              ? AppColors.warning.withValues(alpha: 0.45)
+              : const Color(0xFFBFDBFE),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isOverdue ? Icons.soup_kitchen_rounded : Icons.timer_outlined,
+                size: 16,
+                color: isOverdue ? const Color(0xFFB45309) : AppColors.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  isOverdue
+                      ? 'Almost ready in kitchen'
+                      : 'Wait time: ~$totalMins min'
+                            '${widget.order.extraPrepMinutes > 0 ? ' (+${widget.order.extraPrepMinutes}m)' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isOverdue
+                      ? AppColors.warningContainer
+                      : AppColors.primary,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  isOverdue ? 'Soon' : countdownText,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    color: isOverdue ? const Color(0xFFB45309) : Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 3,
+              backgroundColor: AppColors.surfaceVariant,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                isOverdue ? AppColors.warning : AppColors.primary,
+              ),
             ),
           ),
         ],

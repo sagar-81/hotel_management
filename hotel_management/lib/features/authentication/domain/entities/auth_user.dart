@@ -11,6 +11,8 @@ class AuthUser extends Equatable {
     this.phone,
     this.hotelId,
     this.hotelName,
+    this.isPrimaryOwner = true,
+    this.permissions,
   });
 
   final String id;
@@ -20,6 +22,20 @@ class AuthUser extends Equatable {
   final String? phone;
   final String? hotelId;
   final String? hotelName;
+  final bool isPrimaryOwner;
+  final Map<String, Map<String, bool>>? permissions;
+
+  bool hasPermission(String moduleKey, String action) {
+    if (role != UserRole.hotelVendor || isPrimaryOwner || permissions == null) {
+      return true;
+    }
+    return permissions![moduleKey]?[action] == true;
+  }
+
+  bool canView(String moduleKey) => hasPermission(moduleKey, 'view');
+  bool canAdd(String moduleKey) => hasPermission(moduleKey, 'add');
+  bool canEdit(String moduleKey) => hasPermission(moduleKey, 'edit');
+  bool canDelete(String moduleKey) => hasPermission(moduleKey, 'delete');
 
   @override
   List<Object?> get props => [
@@ -30,5 +46,7 @@ class AuthUser extends Equatable {
     phone,
     hotelId,
     hotelName,
+    isPrimaryOwner,
+    permissions,
   ];
 }

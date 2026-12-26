@@ -7,6 +7,7 @@ import 'package:hotel_management/core/constants/app_constants.dart';
 import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
+import 'package:hotel_management/core/responsive/responsive_breakpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
@@ -15,6 +16,7 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/dashboard_stat_card.dart';
 import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 
@@ -160,7 +162,15 @@ class _WaiterDashboardPageState extends State<WaiterDashboardPage> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const AppLoadingIndicator(message: 'Loading waiter dashboard...');
+      return SingleChildScrollView(
+        padding: ResponsiveBreakpoints.pagePadding(context),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 960),
+            child: const AppDashboardSkeleton(cardCount: 4),
+          ),
+        ),
+      );
     }
     if (_error != null) {
       return AppErrorState(message: _error!, onRetry: _loadAll);
@@ -213,42 +223,17 @@ class _WaiterDashboardPageState extends State<WaiterDashboardPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Duty Status & Waiter Identity Hero Card
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: isOnline
-                          ? const [
-                              Color(0xFF0F172A),
-                              Color(0xFF1E3A8A),
-                              Color(0xFF1D4ED8),
-                            ]
-                          : const [
-                              Color(0xFF334155),
-                              Color(0xFF475569),
-                              Color(0xFF64748B),
-                            ],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x281E3A8A),
-                        blurRadius: 18,
-                        offset: Offset(0, 8),
-                      ),
-                    ],
-                  ),
+                // Duty Status & Waiter Identity Card
+                AppCard(
+                  padding: AppSpacing.cardPaddingLg,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
                         children: [
                           CircleAvatar(
-                            radius: 28,
-                            backgroundColor: Colors.white,
+                            radius: 26,
+                            backgroundColor: AppColors.primaryContainer,
                             backgroundImage: photoUrl.isNotEmpty
                                 ? NetworkImage(photoUrl)
                                 : null,
@@ -259,8 +244,8 @@ class _WaiterDashboardPageState extends State<WaiterDashboardPage> {
                                         : 'W',
                                     style: const TextStyle(
                                       color: AppColors.primary,
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w900,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   )
                                 : null,
@@ -273,15 +258,13 @@ class _WaiterDashboardPageState extends State<WaiterDashboardPage> {
                                 Text(
                                   waiterName,
                                   style: textTheme.titleLarge?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 Text(
-                                  '$hotelName • Waiter Duty',
+                                  '$hotelName · Waiter Duty',
                                   style: textTheme.bodySmall?.copyWith(
-                                    color: Colors.white70,
-                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary,
                                   ),
                                 ),
                               ],
@@ -302,10 +285,20 @@ class _WaiterDashboardPageState extends State<WaiterDashboardPage> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(14),
+                          color: isOnline
+                              ? AppColors.successContainer.withValues(
+                                  alpha: 0.55,
+                                )
+                              : AppColors.warningContainer.withValues(
+                                  alpha: 0.55,
+                                ),
+                          borderRadius: BorderRadius.circular(
+                            AppSpacing.radiusSm,
+                          ),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.24),
+                            color: isOnline
+                                ? const Color(0xFFBBF7D0)
+                                : const Color(0xFFFDE68A),
                           ),
                         ),
                         child: Row(
@@ -315,8 +308,8 @@ class _WaiterDashboardPageState extends State<WaiterDashboardPage> {
                                   ? Icons.wifi_tethering_rounded
                                   : Icons.portable_wifi_off_rounded,
                               color: isOnline
-                                  ? const Color(0xFF86EFAC)
-                                  : const Color(0xFFFDE68A),
+                                  ? AppColors.success
+                                  : const Color(0xFFB45309),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -327,27 +320,22 @@ class _WaiterDashboardPageState extends State<WaiterDashboardPage> {
                                     isOnline
                                         ? 'On Duty (Online)'
                                         : 'Off Duty (Offline)',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
+                                    style: textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   Text(
                                     isOnline
                                         ? 'Accepting assigned table orders'
                                         : 'Paused — no new orders will be assigned to you',
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.86),
-                                      fontSize: 12,
-                                    ),
+                                    style: textTheme.bodySmall,
                                   ),
                                 ],
                               ),
                             ),
                             Switch.adaptive(
                               value: isOnline,
-                              activeTrackColor: const Color(0xFF10B981),
+                              activeTrackColor: AppColors.success,
                               onChanged:
                                   _togglingOnline ? null : _toggleOnline,
                             ),
@@ -360,90 +348,36 @@ class _WaiterDashboardPageState extends State<WaiterDashboardPage> {
                 const SizedBox(height: AppSpacing.md),
 
                 // Simple Order Counts Grid (NO Amounts)
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final cols = constraints.maxWidth >= 700 ? 4 : 2;
-                    final cards = [
-                      (
-                        'Ready to Serve',
-                        '$readyCount',
-                        Icons.room_service_rounded,
-                        const Color(0xFFD97706),
-                        const [Color(0xFFFFFFFF), Color(0xFFFEF3C7)],
-                      ),
-                      (
-                        'Active Assigned',
-                        '$activeCount',
-                        Icons.pending_actions_rounded,
-                        AppColors.primary,
-                        const [Color(0xFFFFFFFF), Color(0xFFE0ECFF)],
-                      ),
-                      (
-                        'Completed Today',
-                        '$todayCompleted',
-                        Icons.check_circle_rounded,
-                        AppColors.success,
-                        const [Color(0xFFFFFFFF), Color(0xFFDCFCE7)],
-                      ),
-                      (
-                        'All Completed',
-                        '$totalCompleted',
-                        Icons.verified_rounded,
-                        const Color(0xFF7C3AED),
-                        const [Color(0xFFFFFFFF), Color(0xFFF3E8FF)],
-                      ),
-                    ];
-                    return GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: cards.length,
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: cols,
-                        crossAxisSpacing: AppSpacing.sm,
-                        mainAxisSpacing: AppSpacing.sm,
-                        mainAxisExtent: 108,
-                      ),
-                      itemBuilder: (_, idx) {
-                        final item = cards[idx];
-                        return AppCard(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: item.$5,
-                          ),
-                          borderColor: item.$4.withValues(alpha: 0.28),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Icon(item.$3, color: item.$4, size: 22),
-                                  Text(
-                                    item.$2,
-                                    style: textTheme.headlineMedium?.copyWith(
-                                      color: item.$4,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                item.$1,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    );
-                  },
+                DashboardStatGrid(
+                  minCardWidth: 190,
+                  children: [
+                    DashboardStatCard(
+                      label: 'Ready to Serve',
+                      value: '$readyCount',
+                      icon: Icons.room_service_rounded,
+                      accentColor: AppColors.warning,
+                      onTap: () => widget.onNavigate(AppRoutes.vendorOrders),
+                    ),
+                    DashboardStatCard(
+                      label: 'Active Assigned',
+                      value: '$activeCount',
+                      icon: Icons.pending_actions_rounded,
+                      accentColor: AppColors.primary,
+                      onTap: () => widget.onNavigate(AppRoutes.vendorOrders),
+                    ),
+                    DashboardStatCard(
+                      label: 'Completed Today',
+                      value: '$todayCompleted',
+                      icon: Icons.check_circle_rounded,
+                      accentColor: AppColors.success,
+                    ),
+                    DashboardStatCard(
+                      label: 'All Completed',
+                      value: '$totalCompleted',
+                      icon: Icons.verified_rounded,
+                      accentColor: AppColors.secondary,
+                    ),
+                  ],
                 ),
 
                 const SizedBox(height: AppSpacing.md),

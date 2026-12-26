@@ -92,6 +92,8 @@ class StaffPayrollService {
 
     let totalPayrollNet = 0;
     let totalAdvancesMonth = 0;
+    let totalBaseSalary = 0;
+    let totalEarnedSalary = 0;
 
     const staff = allMembers.map((m) => {
       const key = `${m.staffType}:${m.staffId}`;
@@ -100,8 +102,10 @@ class StaffPayrollService {
       let halfDays = 0;
       let absentDays = 0;
       let todayStatus = null;
+      const dailyRecords = {};
 
       for (const r of rows) {
+        dailyRecords[r.attendanceDate] = r.status;
         if (r.attendanceDate === dateStr) todayStatus = r.status;
         if (r.status === 'PRESENT') presentDays++;
         else if (r.status === 'HALF_DAY') halfDays++;
@@ -109,22 +113,30 @@ class StaffPayrollService {
       }
 
       const effectiveDays = presentDays + halfDays * 0.5;
-      const perDay = m.monthlySalary > 0 ? m.monthlySalary / 30 : 0;
+      const perDay = m.monthlySalary > 0 ? m.monthlySalary / daysInMonth : 0;
       const earnedSalary = effectiveDays * perDay;
+      const leaveDeduction = (absentDays + halfDays * 0.5) * perDay;
       const advancesTaken = advByStaff.get(key) || 0;
       const netPayable = earnedSalary - advancesTaken;
 
+      totalBaseSalary += m.monthlySalary;
+      totalEarnedSalary += earnedSalary;
       totalPayrollNet += netPayable;
       totalAdvancesMonth += advancesTaken;
 
       return {
         ...m,
         monthlySalary: m.monthlySalary.toFixed(2),
+        perDaySalary: perDay.toFixed(2),
+        daysInMonth,
         todayStatus,
+        dailyRecords,
         presentDays,
         halfDays,
         absentDays,
+        leaveDays: absentDays,
         effectiveDays,
+        leaveDeduction: leaveDeduction.toFixed(2),
         earnedSalary: earnedSalary.toFixed(2),
         totalAdvances: advancesTaken.toFixed(2),
         netPayable: netPayable.toFixed(2),
@@ -134,10 +146,15 @@ class StaffPayrollService {
     return {
       month: monthStr,
       date: dateStr,
+      daysInMonth,
       summary: {
         staffCount: staff.length,
+        daysInMonth,
         presentToday: staff.filter((s) => s.todayStatus === 'PRESENT').length,
         halfDayToday: staff.filter((s) => s.todayStatus === 'HALF_DAY').length,
+        absentToday: staff.filter((s) => s.todayStatus === 'ABSENT').length,
+        totalBaseSalary: totalBaseSalary.toFixed(2),
+        totalEarnedSalary: totalEarnedSalary.toFixed(2),
         totalAdvancesMonth: totalAdvancesMonth.toFixed(2),
         totalNetPayable: totalPayrollNet.toFixed(2),
       },
@@ -163,6 +180,12 @@ class StaffPayrollService {
       input.staffId,
     );
     const dateStr = this._normalizeDate(input.date);
+    const currentMonth = this._todayIstDate().slice(0, 7);
+    if (dateStr.slice(0, 7) !== currentMonth) {
+      throw new BadRequestError(
+        'Old or future months cannot be modified. Only the current month can be updated.',
+      );
+    }
     const status = String(input.status || 'PRESENT').toUpperCase();
     if (!['PRESENT', 'HALF_DAY', 'ABSENT'].includes(status)) {
       throw new BadRequestError('Invalid attendance status');
@@ -206,6 +229,12 @@ class StaffPayrollService {
       throw new BadRequestError('Advance amount must be greater than 0');
     }
     const dateStr = this._normalizeDate(input.date);
+    const currentMonth = this._todayIstDate().slice(0, 7);
+    if (dateStr.slice(0, 7) !== currentMonth) {
+      throw new BadRequestError(
+        'Old or future months cannot be modified. Advances can only be added in the current month.',
+      );
+    }
 
     await StaffAdvance.create({
       hotelId,

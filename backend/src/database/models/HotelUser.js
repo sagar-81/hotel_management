@@ -42,6 +42,10 @@ HotelUser.init(
       defaultValue: true,
       field: 'is_active',
     },
+    permissions: {
+      type: DataTypes.JSON,
+      allowNull: true,
+    },
     createdAt: {
       type: DataTypes.DATE,
       allowNull: false,

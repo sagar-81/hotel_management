@@ -1,4 +1,4 @@
-function toAuthUserView(user, hotelId) {
+function toAuthUserView(user, hotelId, membership = null) {
   return {
     id: user.id,
     email: user.email,
@@ -7,6 +7,8 @@ function toAuthUserView(user, hotelId) {
     role: user.role,
     hotelId,
     isActive: user.isActive,
+    isPrimaryOwner: membership ? Boolean(membership.isPrimaryOwner) : true,
+    permissions: membership?.permissions ?? null,
   };
 }
 

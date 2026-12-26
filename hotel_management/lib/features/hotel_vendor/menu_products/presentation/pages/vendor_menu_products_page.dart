@@ -20,7 +20,16 @@ import 'package:hotel_management/features/hotel_vendor/menu_products/presentatio
 
 /// Hotel Vendor Menu & Products management with Starter vs Lunch/Main Course selection.
 class VendorMenuProductsPage extends StatefulWidget {
-  const VendorMenuProductsPage({super.key});
+  const VendorMenuProductsPage({
+    this.canAdd = true,
+    this.canEdit = true,
+    this.canDelete = true,
+    super.key,
+  });
+
+  final bool canAdd;
+  final bool canEdit;
+  final bool canDelete;
 
   @override
   State<VendorMenuProductsPage> createState() => _VendorMenuProductsPageState();
@@ -422,26 +431,29 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
             runSpacing: AppSpacing.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              AppButton(
-                label: 'Add Dish',
-                svgAsset: AppSvgAssets.add,
-                fullWidth: false,
-                onPressed: _showAddProductDialog,
-              ),
-              AppButton(
-                label: 'Add Category',
-                svgAsset: AppSvgAssets.navMenu,
-                variant: AppButtonVariant.secondary,
-                fullWidth: false,
-                onPressed: _showCreateCategoryDialog,
-              ),
-              AppButton(
-                label: 'Manage Categories',
-                svgAsset: AppSvgAssets.edit,
-                variant: AppButtonVariant.secondary,
-                fullWidth: false,
-                onPressed: _showManageCategoriesDialog,
-              ),
+              if (widget.canAdd) ...[
+                AppButton(
+                  label: 'Add Dish',
+                  svgAsset: AppSvgAssets.add,
+                  fullWidth: false,
+                  onPressed: _showAddProductDialog,
+                ),
+                AppButton(
+                  label: 'Add Category',
+                  svgAsset: AppSvgAssets.navMenu,
+                  variant: AppButtonVariant.secondary,
+                  fullWidth: false,
+                  onPressed: _showCreateCategoryDialog,
+                ),
+              ],
+              if (widget.canEdit || widget.canDelete)
+                AppButton(
+                  label: 'Manage Categories',
+                  svgAsset: AppSvgAssets.edit,
+                  variant: AppButtonVariant.secondary,
+                  fullWidth: false,
+                  onPressed: _showManageCategoriesDialog,
+                ),
               ChoiceChip(
                 label: Text('All (${_products.length})'),
                 selected: _courseFilter == 'ALL',
@@ -701,31 +713,37 @@ class _VendorMenuProductsPageState extends State<VendorMenuProductsPage> {
                                           const Spacer(),
                                           Row(
                                             children: [
-                                              AppSvgIconButton(
-                                                assetPath: AppSvgAssets.edit,
-                                                size: 26,
-                                                tooltip: 'Edit Dish',
-                                                onPressed: () =>
-                                                    _openProductEditor(
-                                                      product: p,
-                                                    ),
-                                              ),
-                                              const SizedBox(width: 2),
-                                              AppSvgIconButton(
-                                                assetPath: AppSvgAssets.delete,
-                                                size: 26,
-                                                tooltip: 'Delete Dish',
-                                                onPressed: () =>
-                                                    _confirmDeleteProduct(p),
-                                              ),
-                                              const SizedBox(width: 2),
-                                              AppSvgIconButton(
-                                                assetPath: AppSvgAssets.stock,
-                                                size: 26,
-                                                tooltip: 'Update Daily Stock',
-                                                onPressed: () =>
-                                                    _showUpdateStockDialog(p),
-                                              ),
+                                              if (widget.canEdit) ...[
+                                                AppSvgIconButton(
+                                                  assetPath: AppSvgAssets.edit,
+                                                  size: 26,
+                                                  tooltip: 'Edit Dish',
+                                                  onPressed: () =>
+                                                      _openProductEditor(
+                                                        product: p,
+                                                      ),
+                                                ),
+                                                const SizedBox(width: 2),
+                                              ],
+                                              if (widget.canDelete) ...[
+                                                AppSvgIconButton(
+                                                  assetPath:
+                                                      AppSvgAssets.delete,
+                                                  size: 26,
+                                                  tooltip: 'Delete Dish',
+                                                  onPressed: () =>
+                                                      _confirmDeleteProduct(p),
+                                                ),
+                                                const SizedBox(width: 2),
+                                              ],
+                                              if (widget.canEdit)
+                                                AppSvgIconButton(
+                                                  assetPath: AppSvgAssets.stock,
+                                                  size: 26,
+                                                  tooltip: 'Update Daily Stock',
+                                                  onPressed: () =>
+                                                      _showUpdateStockDialog(p),
+                                                ),
                                               const Spacer(),
                                               Flexible(
                                                 child: Text(

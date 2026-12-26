@@ -3,6 +3,7 @@ import 'package:hotel_management/app/di/injection_container.dart';
 import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
+import 'package:hotel_management/core/services/location_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
 import 'package:hotel_management/core/utils/input_validators.dart';
@@ -50,6 +51,12 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
   final _phoneCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _googleReviewCtrl = TextEditingController();
+  final _latCtrl = TextEditingController();
+  final _lngCtrl = TextEditingController();
+  final _radiusCtrl = TextEditingController(text: '200');
+  bool _requireCustomerLocation = false;
+  bool _detectingLocation = false;
+  bool _savingLocation = false;
   List<String> _logoImages = [];
   List<String> _bannerImages = [];
   List<String> _hotelImages = [];
@@ -82,6 +89,9 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
     _phoneCtrl.dispose();
     _emailCtrl.dispose();
     _googleReviewCtrl.dispose();
+    _latCtrl.dispose();
+    _lngCtrl.dispose();
+    _radiusCtrl.dispose();
     super.dispose();
   }
 
@@ -793,6 +803,11 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               (data['closingAlertMinutes'] as num?)?.toInt() ?? 30;
           _lastOrderCutoffMinutes =
               (data['lastOrderCutoffMinutes'] as num?)?.toInt() ?? 0;
+          _latCtrl.text = data['latitude']?.toString() ?? '';
+          _lngCtrl.text = data['longitude']?.toString() ?? '';
+          _radiusCtrl.text =
+              ((data['orderRadiusMeters'] as num?)?.toInt() ?? 200).toString();
+          _requireCustomerLocation = data['requireCustomerLocation'] == true;
           _loadingSub = false;
         });
       }
@@ -855,6 +870,8 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               _buildHotelTimingsCard(textTheme),
               const SizedBox(height: AppSpacing.md),
               _buildSubscriptionCard(textTheme),
+              const SizedBox(height: AppSpacing.md),
+              _buildLocationGeofenceCard(textTheme),
               const SizedBox(height: AppSpacing.md),
               _buildBillingSettingsCard(textTheme),
               const SizedBox(height: AppSpacing.md),
@@ -1109,6 +1126,251 @@ class _VendorSettingsPageState extends State<VendorSettingsPage> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _detectLiveLocation() async {
+    setState(() => _detectingLocation = true);
+    try {
+      final pos = await LocationService.getCurrentPosition();
+      if (!mounted) return;
+      setState(() {
+        _latCtrl.text = pos.latitude.toStringAsFixed(6);
+        _lngCtrl.text = pos.longitude.toStringAsFixed(6);
+      });
+      final acc = pos.accuracyMeters != null
+          ? ' (±${pos.accuracyMeters!.round()}m accuracy)'
+          : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Live location detected: ${_latCtrl.text}, ${_lngCtrl.text}$acc',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _detectingLocation = false);
+    }
+  }
+
+  Future<void> _saveLocationSettings() async {
+    final latText = _latCtrl.text.trim();
+    final lngText = _lngCtrl.text.trim();
+    final lat = latText.isEmpty ? null : double.tryParse(latText);
+    final lng = lngText.isEmpty ? null : double.tryParse(lngText);
+    final radius = int.tryParse(_radiusCtrl.text.trim()) ?? 200;
+
+    if ((latText.isNotEmpty && (lat == null || lat < -90 || lat > 90)) ||
+        (lngText.isNotEmpty && (lng == null || lng < -180 || lng > 180))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter valid Latitude and Longitude.')),
+      );
+      return;
+    }
+    if (radius < 20 || radius > 50000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Order radius must be between 20m and 50,000m.'),
+        ),
+      );
+      return;
+    }
+    if (_requireCustomerLocation && (lat == null || lng == null)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Detect or enter your Hotel Location first before requiring customer location.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _savingLocation = true);
+    try {
+      await _api.put<Map<String, dynamic>>(
+        ApiEndpoints.vendorProfile,
+        data: {
+          'latitude': lat,
+          'longitude': lng,
+          'orderRadiusMeters': radius,
+          'requireCustomerLocation': _requireCustomerLocation,
+        },
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Hotel live location & order radius saved.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(formatErrorMessage(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingLocation = false);
+    }
+  }
+
+  Widget _buildLocationGeofenceCard(TextTheme textTheme) {
+    final currentRadius = int.tryParse(_radiusCtrl.text.trim()) ?? 200;
+    final hasCoords =
+        _latCtrl.text.trim().isNotEmpty && _lngCtrl.text.trim().isNotEmpty;
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.my_location_rounded,
+                color: AppColors.primary,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Live Hotel Location & Order Radius',
+                  style: textTheme.titleMedium,
+                ),
+              ),
+              if (hasCoords)
+                const AppStatusBadge(
+                  label: 'Pinned',
+                  tone: AppStatusTone.success,
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Detect your hotel\'s exact GPS location and set how far away customers can place orders.',
+            style: textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                onPressed: _detectingLocation ? null : _detectLiveLocation,
+                icon: _detectingLocation
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.gps_fixed_rounded, size: 18),
+                label: Text(
+                  _detectingLocation
+                      ? 'Detecting GPS...'
+                      : 'Detect Exact Live Location',
+                ),
+              ),
+              if (hasCoords)
+                OutlinedButton.icon(
+                  onPressed: () {
+                    final lat = _latCtrl.text.trim();
+                    final lng = _lngCtrl.text.trim();
+                    launchExternalContact(
+                      context,
+                      uriString: 'https://maps.google.com/?q=$lat,$lng',
+                      displayValue: '$lat, $lng',
+                    );
+                  },
+                  icon: const Icon(Icons.map_outlined, size: 18),
+                  label: const Text('View on Google Maps'),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                child: AppTextField(
+                  controller: _latCtrl,
+                  label: 'Latitude',
+                  hintText: 'e.g. 18.520430',
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: AppTextField(
+                  controller: _lngCtrl,
+                  label: 'Longitude',
+                  hintText: 'e.g. 73.856744',
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Allowed Order Radius (meters)',
+            style: textTheme.labelLarge,
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [50, 100, 200, 500, 1000, 2000].map((m) {
+              final selected = currentRadius == m;
+              final label = m >= 1000 ? '${m ~/ 1000} km' : '${m}m';
+              return ChoiceChip(
+                label: Text(label),
+                selected: selected,
+                onSelected: (_) {
+                  setState(() => _radiusCtrl.text = '$m');
+                },
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AppTextField(
+            controller: _radiusCtrl,
+            label: 'Custom Order Radius (20m – 50,000m)',
+            hintText: 'e.g. 200',
+            keyboardType: TextInputType.number,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Require Customer Location for Orders'),
+            subtitle: const Text(
+              'ON: Customer browser asks GPS permission and blocks orders outside your radius. '
+              'OFF: No GPS popup for guests (recommended if indoor GPS is weak).',
+            ),
+            value: _requireCustomerLocation,
+            onChanged: (v) => setState(() => _requireCustomerLocation = v),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AppButton(
+            label: _savingLocation ? 'Saving...' : 'Save Location & Radius',
+            icon: Icons.save_outlined,
+            fullWidth: false,
+            onPressed: _savingLocation ? null : _saveLocationSettings,
+          ),
         ],
       ),
     );

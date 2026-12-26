@@ -137,9 +137,55 @@ function optionalAuthenticate(req, _res, next) {
   }
 }
 
+function requireVendorPermission(moduleKey, action = 'view') {
+  return async (req, _res, next) => {
+    try {
+      if (!req.user) {
+        next(new UnauthorizedError('Authentication required'));
+        return;
+      }
+      if (req.user.role !== UserRole.HOTEL_VENDOR) {
+        next();
+        return;
+      }
+      const { HotelUser } = require('../../database/models');
+      const membership = await HotelUser.findOne({
+        where: {
+          hotelId: req.tenantId,
+          userId: req.user.id,
+          isActive: true,
+        },
+        attributes: ['isPrimaryOwner', 'permissions'],
+      });
+      if (!membership) {
+        next(new ForbiddenError('Hotel membership not found or inactive'));
+        return;
+      }
+      if (membership.isPrimaryOwner || !membership.permissions) {
+        next();
+        return;
+      }
+      const modulePerms = membership.permissions[moduleKey];
+      const allowed = Boolean(modulePerms && modulePerms[action] === true);
+      if (!allowed) {
+        next(
+          new ForbiddenError(
+            `You do not have "${action}" permission for ${moduleKey}.`,
+          ),
+        );
+        return;
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
 module.exports = {
   authenticate,
   optionalAuthenticate,
   authorizeRoles,
   requireTenantAccess,
+  requireVendorPermission,
 };

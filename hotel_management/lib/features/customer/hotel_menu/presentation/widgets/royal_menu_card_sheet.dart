@@ -99,11 +99,11 @@ class _RoyalMenuCardDialogState extends State<RoyalMenuCardDialog> {
 
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: 600,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+              maxWidth: 1120,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.94,
             ),
             child: Container(
               decoration: BoxDecoration(
@@ -270,10 +270,11 @@ class _RoyalMenuCardDialogState extends State<RoyalMenuCardDialog> {
                                             pageIdx * _itemsPerPage + idx + 1;
                                         final qty = state.productQtyInCart(p.id);
                                         final catName = catMap[p.categoryId];
+                                        final imgUrl = p.thumbnailUrl;
 
                                         return InkWell(
                                           borderRadius:
-                                              BorderRadius.circular(10),
+                                              BorderRadius.circular(12),
                                           onTap: () => widget.onTapProduct(p),
                                           child: Container(
                                             padding: const EdgeInsets.symmetric(
@@ -282,62 +283,138 @@ class _RoyalMenuCardDialogState extends State<RoyalMenuCardDialog> {
                                             ),
                                             decoration: BoxDecoration(
                                               color: Colors.white
-                                                  .withValues(alpha: 0.88),
+                                                  .withValues(alpha: 0.94),
                                               borderRadius:
-                                                  BorderRadius.circular(10),
+                                                  BorderRadius.circular(12),
                                               border: Border.all(
                                                 color: const Color(0xFFD6C59C),
-                                                width: 1.1,
+                                                width: 1.2,
                                               ),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: const Color(0xFFB45309)
+                                                      .withValues(alpha: 0.08),
+                                                  blurRadius: 8,
+                                                  offset: const Offset(0, 2),
+                                                ),
+                                              ],
                                             ),
                                             child: Row(
                                               children: [
-                                                SizedBox(
-                                                  width: 24,
-                                                  child: Text(
-                                                    '$globalNo.',
-                                                    style: const TextStyle(
-                                                      fontFamily: 'Georgia',
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                      fontSize: 12,
-                                                      color: _royalBurgundy,
-                                                    ),
-                                                  ),
-                                                ),
-                                                Container(
-                                                  width: 12,
-                                                  height: 12,
-                                                  decoration: BoxDecoration(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          3,
+                                                Stack(
+                                                  children: [
+                                                    Container(
+                                                      width: 58,
+                                                      height: 58,
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(
+                                                          0xFFFEF3C7,
                                                         ),
-                                                    border: Border.all(
-                                                      color: p.isVeg
-                                                          ? const Color(
-                                                              0xFF15803D,
-                                                            )
-                                                          : const Color(
-                                                              0xFFC2410C,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              10,
                                                             ),
-                                                      width: 1.3,
-                                                    ),
-                                                  ),
-                                                  child: Center(
-                                                    child: CircleAvatar(
-                                                      radius: 3,
-                                                      backgroundColor: p.isVeg
-                                                          ? const Color(
-                                                              0xFF15803D,
+                                                        border: Border.all(
+                                                          color: const Color(
+                                                            0xFFD6C59C,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      clipBehavior:
+                                                          Clip.antiAlias,
+                                                      child: imgUrl != null &&
+                                                              imgUrl.isNotEmpty
+                                                          ? Image.network(
+                                                              imgUrl,
+                                                              fit: BoxFit.cover,
+                                                              errorBuilder:
+                                                                  (_, _, _) =>
+                                                                      const Icon(
+                                                                Icons
+                                                                    .restaurant_menu_rounded,
+                                                                color:
+                                                                    _royalGold,
+                                                                size: 26,
+                                                              ),
                                                             )
-                                                          : const Color(
-                                                              0xFFC2410C,
+                                                          : const Icon(
+                                                              Icons
+                                                                  .restaurant_menu_rounded,
+                                                              color: _royalGold,
+                                                              size: 26,
                                                             ),
                                                     ),
-                                                  ),
+                                                    Positioned(
+                                                      top: 3,
+                                                      left: 3,
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 5,
+                                                          vertical: 1.5,
+                                                        ),
+                                                        decoration: BoxDecoration(
+                                                          color: _royalBurgundy
+                                                              .withValues(
+                                                            alpha: 0.9,
+                                                          ),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(5),
+                                                        ),
+                                                        child: Text(
+                                                          '$globalNo',
+                                                          style:
+                                                              const TextStyle(
+                                                            color: Colors.white,
+                                                            fontSize: 9.5,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    Positioned(
+                                                      bottom: 3,
+                                                      right: 3,
+                                                      child: Container(
+                                                        width: 13,
+                                                        height: 13,
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.white,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(3),
+                                                          border: Border.all(
+                                                            color: p.isVeg
+                                                                ? const Color(
+                                                                    0xFF15803D,
+                                                                  )
+                                                                : const Color(
+                                                                    0xFFC2410C,
+                                                                  ),
+                                                            width: 1.3,
+                                                          ),
+                                                        ),
+                                                        child: Center(
+                                                          child: CircleAvatar(
+                                                            radius: 3,
+                                                            backgroundColor:
+                                                                p.isVeg
+                                                                    ? const Color(
+                                                                        0xFF15803D,
+                                                                      )
+                                                                    : const Color(
+                                                                        0xFFC2410C,
+                                                                      ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                const SizedBox(width: 8),
+                                                const SizedBox(width: 10),
                                                 Expanded(
                                                   child: Column(
                                                     crossAxisAlignment:

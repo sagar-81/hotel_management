@@ -49,8 +49,8 @@ class AuthRepository {
     await User.update({ lastLoginAt: new Date() }, { where: { id: userId } });
   }
 
-  async findActiveHotelIdForUser(userId) {
-    const membership = await HotelUser.findOne({
+  async findActiveHotelMembershipForUser(userId) {
+    return HotelUser.findOne({
       where: {
         userId,
         isActive: true,
@@ -60,7 +60,10 @@ class AuthRepository {
         ['createdAt', 'ASC'],
       ],
     });
+  }
 
+  async findActiveHotelIdForUser(userId) {
+    const membership = await this.findActiveHotelMembershipForUser(userId);
     return membership ? membership.hotelId : null;
   }
 

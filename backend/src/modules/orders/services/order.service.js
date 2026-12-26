@@ -374,6 +374,46 @@ class OrderService {
     return fullOrder;
   }
 
+  async addExtraPrepTime(hotelId, orderId, extraMinutes) {
+    const order = await this.repo.findByIdAndHotel(orderId, hotelId);
+    if (!order) {
+      throw new NotFoundError('Order not found');
+    }
+
+    const addMins = Math.max(1, Math.min(120, Math.round(Number(extraMinutes) || 0)));
+    const nextExtra = Number(order.extraPrepMinutes || 0) + addMins;
+    const basePrep = Number(order.estimatedPrepMinutes || 10);
+    const createdMs = new Date(order.createdAt || Date.now()).getTime();
+    const currentReadyMs = order.estimatedReadyAt
+      ? new Date(order.estimatedReadyAt).getTime()
+      : createdMs + basePrep * 60000;
+    const nextReadyAt = new Date(
+      Math.max(Date.now(), currentReadyMs) + addMins * 60000,
+    );
+
+    await order.update({
+      extraPrepMinutes: nextExtra,
+      estimatedReadyAt: nextReadyAt,
+    });
+
+    const fullOrder =
+      (await this.repo.findByIdAndHotel(orderId, hotelId)) || order;
+
+    const io = getSocketIO();
+    if (io) {
+      io.to(`order:${fullOrder.id}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
+      io.to(`hotel:${hotelId}`).emit('order:updated', {
+        orderId: fullOrder.id,
+        order: fullOrder,
+      });
+    }
+
+    return fullOrder;
+  }
+
   async assignWaiterToOrder(hotelId, orderId, waiterId) {
     const order = await this.repo.findByIdAndHotel(orderId, hotelId);
     if (!order) {

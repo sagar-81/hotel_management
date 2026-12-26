@@ -80,6 +80,9 @@ class PublicHotelInfo extends Equatable {
     this.closeTime,
     this.closingAlertMinutes = 30,
     this.lastOrderCutoffMinutes = 0,
+    this.requireCustomerLocation = false,
+    this.orderRadiusMeters = 200,
+    this.hasHotelLocation = false,
     this.timingState,
     this.termsAndConditions,
     this.privacyPolicy,
@@ -115,6 +118,9 @@ class PublicHotelInfo extends Equatable {
   final String? closeTime;
   final int closingAlertMinutes;
   final int lastOrderCutoffMinutes;
+  final bool requireCustomerLocation;
+  final int orderRadiusMeters;
+  final bool hasHotelLocation;
   final HotelTimingStatus? timingState;
   final String? termsAndConditions;
   final String? privacyPolicy;
@@ -282,6 +288,9 @@ class PublicHotelInfo extends Equatable {
           (json['closingAlertMinutes'] as num?)?.toInt() ?? 30,
       lastOrderCutoffMinutes:
           (json['lastOrderCutoffMinutes'] as num?)?.toInt() ?? 0,
+      requireCustomerLocation: json['requireCustomerLocation'] == true,
+      orderRadiusMeters: (json['orderRadiusMeters'] as num?)?.toInt() ?? 200,
+      hasHotelLocation: json['hasHotelLocation'] == true,
       timingState: json['timingState'] is Map<String, dynamic>
           ? HotelTimingStatus.fromJson(
               json['timingState'] as Map<String, dynamic>,
@@ -308,6 +317,9 @@ class PublicHotelInfo extends Equatable {
     closeTime,
     closingAlertMinutes,
     lastOrderCutoffMinutes,
+    requireCustomerLocation,
+    orderRadiusMeters,
+    hasHotelLocation,
   ];
 }
 
@@ -802,6 +814,9 @@ class CustomerOrder extends Equatable {
     this.couponCode,
     this.createdAt,
     this.updatedAt,
+    this.estimatedPrepMinutes = 10,
+    this.extraPrepMinutes = 0,
+    this.estimatedReadyAt,
     this.items = const [],
     this.productRatings = const {},
     this.waiter,
@@ -825,6 +840,9 @@ class CustomerOrder extends Equatable {
   final String? couponCode;
   final String? createdAt;
   final String? updatedAt;
+  final int estimatedPrepMinutes;
+  final int extraPrepMinutes;
+  final DateTime? estimatedReadyAt;
   final List<CustomerOrderItem> items;
   final Map<String, int> productRatings;
   final AssignedWaiter? waiter;
@@ -847,6 +865,9 @@ class CustomerOrder extends Equatable {
     String? status,
     String? paymentStatus,
     String? updatedAt,
+    int? estimatedPrepMinutes,
+    int? extraPrepMinutes,
+    DateTime? estimatedReadyAt,
     Map<String, int>? productRatings,
     AssignedWaiter? waiter,
   }) {
@@ -869,6 +890,9 @@ class CustomerOrder extends Equatable {
       couponCode: couponCode,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      estimatedPrepMinutes: estimatedPrepMinutes ?? this.estimatedPrepMinutes,
+      extraPrepMinutes: extraPrepMinutes ?? this.extraPrepMinutes,
+      estimatedReadyAt: estimatedReadyAt ?? this.estimatedReadyAt,
       items: items,
       productRatings: productRatings ?? this.productRatings,
       waiter: waiter ?? this.waiter,
@@ -911,6 +935,12 @@ class CustomerOrder extends Equatable {
       couponCode: json['couponCode']?.toString(),
       createdAt: json['createdAt']?.toString() ?? json['placedAt']?.toString(),
       updatedAt: json['updatedAt']?.toString(),
+      estimatedPrepMinutes:
+          (json['estimatedPrepMinutes'] as num?)?.toInt() ?? 10,
+      extraPrepMinutes: (json['extraPrepMinutes'] as num?)?.toInt() ?? 0,
+      estimatedReadyAt: json['estimatedReadyAt'] != null
+          ? DateTime.tryParse(json['estimatedReadyAt'].toString())
+          : null,
       items: rawItems,
       productRatings: ratings,
       waiter: rawWaiter != null ? AssignedWaiter.fromJson(rawWaiter) : null,
@@ -936,6 +966,9 @@ class CustomerOrder extends Equatable {
     'paymentSplit': paymentSplit,
     'createdAt': createdAt,
     'updatedAt': updatedAt,
+    'estimatedPrepMinutes': estimatedPrepMinutes,
+    'extraPrepMinutes': extraPrepMinutes,
+    'estimatedReadyAt': estimatedReadyAt?.toIso8601String(),
     'items': items.map((e) => e.toJson()).toList(),
     'waiter': waiter?.toJson(),
   };
@@ -953,6 +986,9 @@ class CustomerOrder extends Equatable {
     customerName,
     customerPhone,
     paymentSplit,
+    estimatedPrepMinutes,
+    extraPrepMinutes,
+    estimatedReadyAt,
     items,
     waiter,
   ];

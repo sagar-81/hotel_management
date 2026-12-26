@@ -58,11 +58,16 @@ class GallaService {
     let cashSalesCents = 0;
     let upiSalesCents = 0;
     let khataGivenCents = 0;
+    let cashOrderCount = 0;
+    let upiOrderCount = 0;
+    let splitOrderCount = 0;
+    let khataOrderCount = 0;
 
     for (const o of paidOrders) {
       const totalCents = Math.round(Number(o.totalAmount || 0) * 100);
       if (o.isCredit || String(o.paymentMethod || '').toUpperCase() === 'KHATA') {
         khataGivenCents += totalCents;
+        khataOrderCount++;
         continue;
       }
       const split = o.paymentSplit;
@@ -72,14 +77,19 @@ class GallaService {
         if (cashPart > 0 || upiPart > 0) {
           cashSalesCents += cashPart;
           upiSalesCents += upiPart;
+          splitOrderCount++;
+          if (cashPart > 0) cashOrderCount++;
+          if (upiPart > 0) upiOrderCount++;
           continue;
         }
       }
       const method = String(o.paymentMethod || '').toUpperCase();
-      if (method === 'UPI' || method === 'RAZORPAY' || method === 'CARD') {
+      if (method === 'UPI' || method === 'ONLINE' || method === 'RAZORPAY' || method === 'CARD') {
         upiSalesCents += totalCents;
+        upiOrderCount++;
       } else {
         cashSalesCents += totalCents;
+        cashOrderCount++;
       }
     }
 
@@ -109,6 +119,11 @@ class GallaService {
         upiSales: (upiSalesCents / 100).toFixed(2),
         totalCollectedSales: (totalCollectedSalesCents / 100).toFixed(2),
         khataGiven: (khataGivenCents / 100).toFixed(2),
+        cashOrderCount,
+        upiOrderCount,
+        splitOrderCount,
+        khataOrderCount,
+        totalPaidOrderCount: paidOrders.length,
         cashExpenses: (cashExpensesCents / 100).toFixed(2),
         upiExpenses: (upiExpensesCents / 100).toFixed(2),
         totalExpenses: (totalExpensesCents / 100).toFixed(2),

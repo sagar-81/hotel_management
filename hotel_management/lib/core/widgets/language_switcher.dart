@@ -11,13 +11,19 @@ class LanguageSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currentCode = context.watch<LocaleCubit>().state.languageCode;
+    LocaleCubit? localeCubit;
+    try {
+      localeCubit = context.watch<LocaleCubit>();
+    } catch (_) {
+      localeCubit = null;
+    }
+    final currentCode = localeCubit?.state.languageCode ?? 'en';
     final shortLabel = AppLocalizations.shortLabels[currentCode] ?? 'EN';
 
     return PopupMenuButton<String>(
       tooltip: context.tr('language'),
       initialValue: currentCode,
-      onSelected: (code) => context.read<LocaleCubit>().setLocale(code),
+      onSelected: (code) => localeCubit?.setLocale(code),
       itemBuilder: (_) => const [
         PopupMenuItem(value: 'en', child: Text('English (Default)')),
         PopupMenuItem(value: 'hi', child: Text('हिन्दी (Hindi)')),

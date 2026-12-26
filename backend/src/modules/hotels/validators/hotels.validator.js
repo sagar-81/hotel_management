@@ -107,6 +107,10 @@ const updateHotelSchema = z.object({
     .nullable(),
   closingAlertMinutes: z.coerce.number().int().min(0).max(180).optional(),
   lastOrderCutoffMinutes: z.coerce.number().int().min(0).max(120).optional(),
+  latitude: z.coerce.number().min(-90).max(90).optional().nullable(),
+  longitude: z.coerce.number().min(-180).max(180).optional().nullable(),
+  orderRadiusMeters: z.coerce.number().int().min(20).max(50000).optional(),
+  requireCustomerLocation: z.boolean().optional(),
 });
 
 const updateHotelStatusSchema = z.object({

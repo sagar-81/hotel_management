@@ -22,6 +22,7 @@ import 'package:hotel_management/features/hotel_vendor/orders/presentation/pages
 import 'package:hotel_management/features/hotel_vendor/payments/presentation/pages/vendor_payments_page.dart';
 import 'package:hotel_management/features/hotel_vendor/reports/presentation/pages/vendor_reports_page.dart';
 import 'package:hotel_management/features/hotel_vendor/settings/presentation/pages/vendor_settings_page.dart';
+import 'package:hotel_management/features/hotel_vendor/sub_vendors/presentation/pages/vendor_sub_vendors_page.dart';
 import 'package:hotel_management/features/hotel_vendor/support/presentation/pages/vendor_support_page.dart';
 import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pages/vendor_table_analytics_page.dart';
 import 'package:hotel_management/features/hotel_vendor/tables_qr/presentation/pages/vendor_tables_qr_page.dart';
@@ -146,6 +147,12 @@ class VendorShell extends StatefulWidget {
       label: 'Guest Recall',
       icon: Icons.campaign_outlined,
       selectedIcon: Icons.campaign_rounded,
+    ),
+    ResponsiveNavDestination(
+      route: AppRoutes.vendorSubVendors,
+      label: 'Sub-Vendors',
+      icon: Icons.manage_accounts_outlined,
+      selectedIcon: Icons.manage_accounts_rounded,
     ),
     ResponsiveNavDestination(
       route: AppRoutes.vendorStaffProfile,
@@ -316,7 +323,8 @@ class _VendorShellState extends State<VendorShell> {
         return d.route == AppRoutes.vendorOrders ||
             d.route == AppRoutes.vendorStaffProfile;
       }
-      return d.route != AppRoutes.vendorStaffProfile;
+      if (d.route == AppRoutes.vendorStaffProfile) return false;
+      return widget.user.canView(_moduleKeyForRoute(d.route));
     });
 
     return filtered.map((d) {
@@ -338,6 +346,27 @@ class _VendorShellState extends State<VendorShell> {
     }).toList();
   }
 
+  String _moduleKeyForRoute(String route) {
+    return switch (route) {
+      AppRoutes.vendorMenuProducts => 'menu',
+      AppRoutes.vendorTablesQr => 'tables',
+      AppRoutes.vendorOrders => 'orders',
+      AppRoutes.vendorPayments => 'payments',
+      AppRoutes.vendorReports => 'reports',
+      AppRoutes.vendorSettings => 'settings',
+      AppRoutes.vendorSupport => 'support',
+      AppRoutes.vendorNotifications => 'notifications',
+      AppRoutes.vendorTableAnalytics => 'tableAnalytics',
+      AppRoutes.vendorWaiters => 'waiters',
+      AppRoutes.vendorKhata => 'khata',
+      AppRoutes.vendorGalla => 'galla',
+      AppRoutes.vendorStaffPayroll => 'staffPayroll',
+      AppRoutes.vendorGuestRecall => 'guestRecall',
+      AppRoutes.vendorSubVendors => 'subVendors',
+      _ => 'dashboard',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final role = widget.user.role;
@@ -347,7 +376,14 @@ class _VendorShellState extends State<VendorShell> {
           ? StaffProfilePage(user: widget.user)
           : VendorOrdersPage(userRole: role, currentUserId: widget.user.id);
     } else if (role == UserRole.waiter) {
-      body = switch (widget.location) {
+      final effectiveLocation =
+          (role == UserRole.hotelVendor &&
+                  !widget.user.canView(_moduleKeyForRoute(widget.location)) &&
+                  _destinationsWithBadges.isNotEmpty)
+              ? _destinationsWithBadges.first.route
+              : widget.location;
+
+      body = switch (effectiveLocation) {
         AppRoutes.vendorOrders => VendorOrdersPage(
           userRole: role,
           currentUserId: widget.user.id,
@@ -359,8 +395,19 @@ class _VendorShellState extends State<VendorShell> {
         ),
       };
     } else {
-      body = switch (widget.location) {
-        AppRoutes.vendorMenuProducts => const VendorMenuProductsPage(),
+      final effectiveLocation =
+          (role == UserRole.hotelVendor &&
+                  !widget.user.canView(_moduleKeyForRoute(widget.location)) &&
+                  _destinationsWithBadges.isNotEmpty)
+              ? _destinationsWithBadges.first.route
+              : widget.location;
+
+      body = switch (effectiveLocation) {
+        AppRoutes.vendorMenuProducts => VendorMenuProductsPage(
+          canAdd: widget.user.canAdd('menu'),
+          canEdit: widget.user.canEdit('menu'),
+          canDelete: widget.user.canDelete('menu'),
+        ),
         AppRoutes.vendorTablesQr => const VendorTablesQrPage(),
         AppRoutes.vendorOrders => VendorOrdersPage(
           userRole: role,
@@ -380,6 +427,7 @@ class _VendorShellState extends State<VendorShell> {
         AppRoutes.vendorGalla => const VendorGallaPage(),
         AppRoutes.vendorStaffPayroll => const VendorStaffPayrollPage(),
         AppRoutes.vendorGuestRecall => const VendorGuestRecallPage(),
+        AppRoutes.vendorSubVendors => VendorSubVendorsPage(user: widget.user),
         AppRoutes.vendorStaffProfile => StaffProfilePage(user: widget.user),
         _ => VendorDashboardPage(
           user: widget.user,

@@ -194,6 +194,26 @@ Hotel.init(
       defaultValue: 0,
       field: 'last_order_cutoff_minutes',
     },
+    latitude: {
+      type: DataTypes.DECIMAL(10, 7),
+      allowNull: true,
+    },
+    longitude: {
+      type: DataTypes.DECIMAL(10, 7),
+      allowNull: true,
+    },
+    orderRadiusMeters: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 200,
+      field: 'order_radius_meters',
+    },
+    requireCustomerLocation: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: 'require_customer_location',
+    },
     status: {
       type: DataTypes.ENUM(...Object.values(HotelStatus)),
       allowNull: false,

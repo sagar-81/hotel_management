@@ -307,10 +307,8 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
     if (!shouldExit || !context.mounted) return;
     if (widget.isGuestMode) {
       widget.onNavigate(AppRoutes.login);
-    } else if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
     } else {
-      await SystemNavigator.pop();
+      widget.onNavigate(AppRoutes.customerHome);
     }
   }
 
@@ -980,50 +978,6 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                             ),
                           ),
                         ],
-                        if (state.hotelHistory.isNotEmpty)
-                          ActionChip(
-                            avatar: const AppSvgIcon(
-                              assetPath: AppSvgAssets.navOrders,
-                              size: 17,
-                              withShadow: false,
-                            ),
-                            backgroundColor: const Color(0xFFEFF6FF),
-                            side: BorderSide(
-                              color: AppColors.primary.withValues(alpha: 0.3),
-                            ),
-                            label: Text(
-                              'Past Orders (${state.hotelHistory.length})',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF1E3A8A),
-                              ),
-                            ),
-                            onPressed: () => _openPastOrdersSheet(
-                              context,
-                              cubit,
-                              state,
-                              hotel,
-                              currency,
-                            ),
-                          ),
-                        ActionChip(
-                          avatar: const AppSvgIcon(
-                            assetPath: AppSvgAssets.navPayments,
-                            size: 17,
-                            withShadow: false,
-                          ),
-                          backgroundColor: const Color(0xFFFFFBEB),
-                          side: const BorderSide(color: Color(0xFFFCD34D)),
-                          label: const Text(
-                            'Khata / Udhar',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF92400E),
-                            ),
-                          ),
-                          onPressed: () =>
-                              _openCustomerKhataSheet(context, hotel),
-                        ),
                         if (state.table != null)
                           FilterChip(
                             avatar: Icon(
@@ -1188,6 +1142,76 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                         ),
                       ],
                     ],
+                    const SizedBox(height: AppSpacing.md),
+                    // Bottom Quick Access: Past Orders & Khata / Udhar
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Your Orders & Khata / Udhar',
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              if (state.hotelHistory.isNotEmpty)
+                                ActionChip(
+                                  avatar: const AppSvgIcon(
+                                    assetPath: AppSvgAssets.navOrders,
+                                    size: 17,
+                                    withShadow: false,
+                                  ),
+                                  backgroundColor: const Color(0xFFEFF6FF),
+                                  side: BorderSide(
+                                    color: AppColors.primary.withValues(
+                                      alpha: 0.3,
+                                    ),
+                                  ),
+                                  label: Text(
+                                    'Past Orders (${state.hotelHistory.length})',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF1E3A8A),
+                                    ),
+                                  ),
+                                  onPressed: () => _openPastOrdersSheet(
+                                    context,
+                                    cubit,
+                                    state,
+                                    hotel,
+                                    currency,
+                                  ),
+                                ),
+                              ActionChip(
+                                avatar: const AppSvgIcon(
+                                  assetPath: AppSvgAssets.navPayments,
+                                  size: 17,
+                                  withShadow: false,
+                                ),
+                                backgroundColor: const Color(0xFFFFFBEB),
+                                side: const BorderSide(
+                                  color: Color(0xFFFCD34D),
+                                ),
+                                label: const Text(
+                                  'Khata / Udhar',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF92400E),
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    _openCustomerKhataSheet(context, hotel),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
                     if (state.faqs.isNotEmpty ||
                         (hotel.termsAndConditions?.trim().isNotEmpty == true) ||
                         (hotel.privacyPolicy?.trim().isNotEmpty == true))
@@ -3942,24 +3966,37 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
         }),
         const Divider(height: 16),
         if (state.upsellProducts.isNotEmpty) ...[
-          Text(
-            'Pair With This (Frequently Ordered Together)',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF1E3A8A),
-            ),
+          Row(
+            children: [
+              const Icon(
+                Icons.auto_awesome_rounded,
+                size: 16,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Pair With Your Meal (1-Tap Add)',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF1E3A8A),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           SizedBox(
-            height: 68,
+            height: 74,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: state.upsellProducts.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (_, idx) {
                 final u = state.upsellProducts[idx];
+                final uThumb = u.thumbnailUrl ?? '';
                 return InkWell(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                   onTap: () => cubit.incrementProductInCart(u),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -3968,20 +4005,46 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.28),
+                        color: AppColors.primary.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            color: Colors.white,
+                            child: uThumb.isNotEmpty
+                                ? Image.network(
+                                    uThumb,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => const Icon(
+                                      Icons.restaurant_menu_rounded,
+                                      size: 20,
+                                      color: AppColors.primary,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.restaurant_menu_rounded,
+                                    size: 20,
+                                    color: AppColors.primary,
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 9),
                         Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               u.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 12.5,
@@ -3991,17 +4054,30 @@ class _HotelMenuViewState extends State<_HotelMenuView> {
                               '₹${u.price.toStringAsFixed(0)}',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 color: AppColors.primary,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(width: 8),
-                        const Icon(
-                          Icons.add_circle_rounded,
-                          color: AppColors.primary,
-                          size: 20,
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            '+ Add',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                            ),
+                          ),
                         ),
                       ],
                     ),

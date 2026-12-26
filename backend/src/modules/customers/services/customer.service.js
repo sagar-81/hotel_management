@@ -199,10 +199,28 @@ function toPublicHotelSummary(hotel) {
     closeTime: hotel.closeTime ?? null,
     closingAlertMinutes: Number(hotel.closingAlertMinutes ?? 30),
     lastOrderCutoffMinutes: Number(hotel.lastOrderCutoffMinutes ?? 0),
+    requireCustomerLocation: Boolean(hotel.requireCustomerLocation),
+    orderRadiusMeters: Number(hotel.orderRadiusMeters ?? 200),
+    hasHotelLocation: hotel.latitude != null && hotel.longitude != null,
     timingState,
     termsAndConditions: hotel.termsAndConditions ?? null,
     privacyPolicy: hotel.privacyPolicy ?? null,
   };
+}
+
+function calculateDistanceMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
 }
 
 function generateOrderNumber() {
@@ -356,6 +374,45 @@ class CustomerService {
       );
     }
 
+    if (
+      hotel.requireCustomerLocation &&
+      hotel.latitude != null &&
+      hotel.longitude != null
+    ) {
+      const custLat = Number(input.customerLat);
+      const custLng = Number(input.customerLng);
+      if (
+        input.customerLat == null ||
+        input.customerLng == null ||
+        !Number.isFinite(custLat) ||
+        !Number.isFinite(custLng)
+      ) {
+        throw new BadRequestError(
+          'Location permission is required by this hotel to place an order. Please enable GPS/Location and try again.',
+        );
+      }
+      const radiusMeters = Number(hotel.orderRadiusMeters || 200);
+      const distMeters = calculateDistanceMeters(
+        Number(hotel.latitude),
+        Number(hotel.longitude),
+        custLat,
+        custLng,
+      );
+      if (distMeters > radiusMeters) {
+        const distLabel =
+          distMeters >= 1000
+            ? `${(distMeters / 1000).toFixed(2)} km`
+            : `${Math.round(distMeters)} m`;
+        const radLabel =
+          radiusMeters >= 1000
+            ? `${(radiusMeters / 1000).toFixed(1)} km`
+            : `${radiusMeters} m`;
+        throw new BadRequestError(
+          `You are ${distLabel} away from ${hotel.name}. Orders are only allowed within ${radLabel} of the hotel.`,
+        );
+      }
+    }
+
     const created = await sequelize.transaction(async (transaction) => {
       const productIds = [...new Set(input.items.map((i) => i.productId))];
       const products = await this.repo.findProductsForOrder(
@@ -367,6 +424,7 @@ class CustomerService {
       const productMap = new Map(products.map((p) => [p.id, p]));
 
       let subtotalCents = 0;
+      let maxItemPrepMins = 0;
       const itemsToInsert = [];
       const stockUpdates = [];
 
@@ -377,6 +435,8 @@ class CustomerService {
             `Product ${reqItem.productId} is unavailable or out of stock`,
           );
         }
+        const itemPrep = Number(product.preparationTimeMins || 8);
+        if (itemPrep > maxItemPrepMins) maxItemPrepMins = itemPrep;
 
         if (
           product.stockQuantity !== null &&
@@ -486,6 +546,12 @@ class CustomerService {
 
       const orderNumber = generateOrderNumber();
 
+      const distinctCount = productIds.length;
+      const basePrepMins =
+        (maxItemPrepMins > 0 ? maxItemPrepMins : 8) +
+        (distinctCount > 1 ? Math.min(8, (distinctCount - 1) * 2) : 0);
+      const estimatedReadyAt = new Date(Date.now() + basePrepMins * 60000);
+
       const result = await this.repo.createOrderWithItems(
         {
           hotelId: hotel.id,
@@ -508,6 +574,9 @@ class CustomerService {
           tipAmount: (tipCents / 100).toFixed(2),
           totalAmount: (totalCents / 100).toFixed(2),
           notes: input.notes ?? null,
+          estimatedPrepMinutes: basePrepMins,
+          extraPrepMinutes: 0,
+          estimatedReadyAt,
         },
         itemsToInsert,
         transaction,

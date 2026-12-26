@@ -6,6 +6,7 @@ import 'package:hotel_management/app/router/app_routes.dart';
 import 'package:hotel_management/core/errors/exceptions.dart';
 import 'package:hotel_management/core/network/api_client.dart';
 import 'package:hotel_management/core/network/api_endpoints.dart';
+import 'package:hotel_management/core/responsive/responsive_breakpoints.dart';
 import 'package:hotel_management/core/services/realtime_socket_service.dart';
 import 'package:hotel_management/core/theme/app_colors.dart';
 import 'package:hotel_management/core/theme/app_spacing.dart';
@@ -13,7 +14,9 @@ import 'package:hotel_management/core/widgets/app_card.dart';
 import 'package:hotel_management/core/widgets/app_loading_indicator.dart';
 import 'package:hotel_management/core/widgets/app_state_view.dart';
 import 'package:hotel_management/core/widgets/app_status_badge.dart';
+import 'package:hotel_management/core/widgets/dashboard_stat_card.dart';
 import 'package:hotel_management/core/widgets/order_date_time_badge.dart';
+import 'package:hotel_management/core/widgets/saas_controls.dart';
 import 'package:hotel_management/features/authentication/domain/entities/auth_user.dart';
 
 /// Full-featured Hotel Vendor dashboard showing Table Count, Today & Yesterday
@@ -48,6 +51,7 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
   List<Map<String, dynamic>> _tables = [];
   String _tableRange = 'today';
   DateTime? _tableCustomDate;
+  final List<int> _cardOrder = [0, 1, 2, 3, 4, 5];
   StreamSubscription<Map<String, dynamic>>? _orderCreatedSub;
   StreamSubscription<Map<String, dynamic>>? _orderStatusSub;
   StreamSubscription<Map<String, dynamic>>? _orderUpdatedSub;
@@ -202,9 +206,20 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final todayLabel = MaterialLocalizations.of(
+      context,
+    ).formatFullDate(DateTime.now());
 
     if (_isLoading) {
-      return const AppLoadingIndicator(message: 'Loading vendor dashboard...');
+      return SingleChildScrollView(
+        padding: ResponsiveBreakpoints.pagePadding(context),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1280),
+            child: const AppDashboardSkeleton(cardCount: 6),
+          ),
+        ),
+      );
     }
     if (_error != null) {
       return AppErrorState(message: _error!, onRetry: _loadAll);
@@ -228,156 +243,196 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
       onRefresh: _loadAll,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: AppSpacing.pagePaddingMobile,
+        padding: ResponsiveBreakpoints.pagePadding(context),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1200),
+            constraints: const BoxConstraints(maxWidth: 1280),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Electric-Blue Hero Banner
-                Container(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  decoration: BoxDecoration(
-                    gradient: AppColors.primaryGradient,
-                    borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x332447FF),
-                        blurRadius: 24,
-                        offset: Offset(0, 10),
-                      ),
-                    ],
+                SaasPageHeader(
+                  title: widget.user.hotelName ?? 'Hotel Vendor Portal',
+                  subtitle:
+                      'Welcome back, ${widget.user.fullName} · $todayLabel',
+                  leadingBadge: AppStatusBadge(
+                    label: '$activeTables / $totalTables Tables',
+                    tone: AppStatusTone.info,
                   ),
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: AppSpacing.md,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.user.hotelName ?? 'Hotel Vendor Portal',
-                            style: textTheme.headlineSmall?.copyWith(
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Signed in as ${widget.user.fullName} • $activeTables / $totalTables Tables Active',
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.9),
-                            ),
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        onPressed: _loadAll,
-                        icon: const Icon(Icons.refresh, color: Colors.white),
-                        tooltip: 'Refresh Dashboard',
-                      ),
-                    ],
-                  ),
+                  actions: [
+                    ElevatedButton.icon(
+                      onPressed: () =>
+                          widget.onNavigate(AppRoutes.vendorOrders),
+                      icon: const Icon(Icons.kitchen_rounded, size: 18),
+                      label: const Text('Live Orders'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          widget.onNavigate(AppRoutes.vendorMenuProducts),
+                      icon: const Icon(Icons.restaurant_menu_rounded, size: 18),
+                      label: const Text('Menu'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          widget.onNavigate(AppRoutes.vendorTablesQr),
+                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                      label: const Text('Tables & QR'),
+                    ),
+                    IconButton.outlined(
+                      onPressed: _loadAll,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      tooltip: 'Refresh Dashboard',
+                    ),
+                  ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
 
-                // KPI Grid: Table Count, Today Revenue, Yesterday Revenue, Orders
-                Text('Overview & Revenue', style: textTheme.titleLarge),
-                const SizedBox(height: AppSpacing.sm),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final cols = constraints.maxWidth >= 960
-                        ? 3
-                        : constraints.maxWidth >= 560
-                        ? 2
-                        : 1;
-                    return GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: cols,
-                        mainAxisSpacing: AppSpacing.md,
-                        crossAxisSpacing: AppSpacing.md,
-                        mainAxisExtent: 152,
+                // KPI Grid: Movable, Jumpable Animated Gradient Cards
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Overview & Revenue',
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      itemCount: 6,
-                      itemBuilder: (context, index) {
-                        final cards = [
-                          _KpiCard(
-                            title: 'Total Tables',
-                            value: '$totalTables',
-                            subtitle: '$activeTables active tables',
-                            icon: Icons.table_restaurant_rounded,
-                            gradientColors: const [
-                              Color(0xFF2563EB),
-                              Color(0xFF1E40AF),
-                            ],
-                            onTap: () => widget.onNavigate(
-                              AppRoutes.vendorTableAnalytics,
-                            ),
-                          ),
-                          _KpiCard(
-                            title: 'Today Revenue',
-                            value: '₹$todaySales',
-                            subtitle:
-                                '$paidToday paid • $cancelledToday cancelled • All-time: ₹$totalSales ($totalPaidOrders)',
-                            icon: Icons.currency_rupee_rounded,
-                            gradientColors: const [
-                              Color(0xFF059669),
-                              Color(0xFF0D9488),
-                            ],
-                            onTap: () =>
-                                widget.onNavigate(AppRoutes.vendorPayments),
-                          ),
-                          _KpiCard(
-                            title: 'Yesterday Revenue',
-                            value: '₹$yesterdaySales',
-                            subtitle: '$yesterdayOrders orders yesterday',
-                            icon: Icons.trending_up_rounded,
-                            gradientColors: const [
-                              Color(0xFF4F46E5),
-                              Color(0xFF7C3AED),
-                            ],
-                          ),
-                          _KpiCard(
-                            title: 'Today Orders',
-                            value: '$todayOrders',
-                            subtitle: '$pending pending • $preparing preparing',
-                            icon: Icons.receipt_long_rounded,
-                            gradientColors: const [
-                              Color(0xFFD97706),
-                              Color(0xFFEA580C),
-                            ],
-                            onTap: () =>
-                                widget.onNavigate(AppRoutes.vendorOrders),
-                          ),
-                          _KpiCard(
-                            title: 'Yesterday Orders',
-                            value: '$yesterdayOrders',
-                            subtitle: 'Completed & historical',
-                            icon: Icons.event_available_rounded,
-                            gradientColors: const [
-                              Color(0xFF0284C7),
-                              Color(0xFF0891B2),
-                            ],
-                          ),
-                          _KpiCard(
-                            title: 'Ready to Serve',
-                            value: '$ready',
-                            subtitle: 'Live kitchen queue',
-                            icon: Icons.room_service_rounded,
-                            gradientColors: const [
-                              Color(0xFFDB2777),
-                              Color(0xFF9333EA),
-                            ],
-                            onTap: () =>
-                                widget.onNavigate(AppRoutes.vendorOrders),
-                          ),
-                        ];
-                        return cards[index];
-                      },
+                    ),
+                    Text(
+                      'Drag cards to reorder',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Builder(
+                  builder: (context) {
+                    final allCards = [
+                      (
+                        label: 'Total Tables',
+                        value: '$totalTables',
+                        subtitle: '$activeTables active tables',
+                        icon: Icons.table_restaurant_rounded,
+                        colors: const [
+                          Color(0xFF1E3A8A),
+                          Color(0xFF2563EB),
+                          Color(0xFF3B82F6),
+                        ],
+                        onTap: () =>
+                            widget.onNavigate(AppRoutes.vendorTableAnalytics),
+                      ),
+                      (
+                        label: 'Today Revenue',
+                        value: '₹$todaySales',
+                        subtitle:
+                            '$paidToday paid · $cancelledToday cancelled · All-time ₹$totalSales ($totalPaidOrders)',
+                        icon: Icons.currency_rupee_rounded,
+                        colors: const [
+                          Color(0xFF065F46),
+                          Color(0xFF059669),
+                          Color(0xFF10B981),
+                        ],
+                        onTap: () =>
+                            widget.onNavigate(AppRoutes.vendorPayments),
+                      ),
+                      (
+                        label: 'Yesterday Revenue',
+                        value: '₹$yesterdaySales',
+                        subtitle: '$yesterdayOrders orders yesterday',
+                        icon: Icons.trending_up_rounded,
+                        colors: const [
+                          Color(0xFF4338CA),
+                          Color(0xFF6366F1),
+                          Color(0xFF8B5CF6),
+                        ],
+                        onTap: null,
+                      ),
+                      (
+                        label: 'Today Orders',
+                        value: '$todayOrders',
+                        subtitle: '$pending pending · $preparing preparing',
+                        icon: Icons.receipt_long_rounded,
+                        colors: const [
+                          Color(0xFFB45309),
+                          Color(0xFFD97706),
+                          Color(0xFFF59E0B),
+                        ],
+                        onTap: () => widget.onNavigate(AppRoutes.vendorOrders),
+                      ),
+                      (
+                        label: 'Yesterday Orders',
+                        value: '$yesterdayOrders',
+                        subtitle: 'Completed & historical',
+                        icon: Icons.event_available_rounded,
+                        colors: const [
+                          Color(0xFF0369A1),
+                          Color(0xFF0284C7),
+                          Color(0xFF0EA5E9),
+                        ],
+                        onTap: null,
+                      ),
+                      (
+                        label: 'Ready to Serve',
+                        value: '$ready',
+                        subtitle: 'Live kitchen queue',
+                        icon: Icons.room_service_rounded,
+                        colors: const [
+                          Color(0xFF9D174D),
+                          Color(0xFFDB2777),
+                          Color(0xFFF43F5E),
+                        ],
+                        onTap: () => widget.onNavigate(AppRoutes.vendorOrders),
+                      ),
+                    ];
+
+                    return DashboardStatGrid(
+                      minCardWidth: 230,
+                      children: List.generate(_cardOrder.length, (slotIdx) {
+                        final cardId = _cardOrder[slotIdx];
+                        final spec = allCards[cardId];
+                        return DragTarget<int>(
+                          onWillAcceptWithDetails: (d) => d.data != slotIdx,
+                          onAcceptWithDetails: (d) {
+                            setState(() {
+                              final fromIdx = d.data;
+                              final tmp = _cardOrder[fromIdx];
+                              _cardOrder[fromIdx] = _cardOrder[slotIdx];
+                              _cardOrder[slotIdx] = tmp;
+                            });
+                          },
+                          builder: (context, candidateData, _) {
+                            final isDropTarget = candidateData.isNotEmpty;
+                            final cardWidget = _JumpableGradientKpiCard(
+                              label: spec.label,
+                              value: spec.value,
+                              subtitle: spec.subtitle,
+                              icon: spec.icon,
+                              gradientColors: spec.colors,
+                              isDropTarget: isDropTarget,
+                              onTap: spec.onTap,
+                            );
+                            return Draggable<int>(
+                              data: slotIdx,
+                              feedback: Material(
+                                color: Colors.transparent,
+                                child: SizedBox(
+                                  width: 260,
+                                  child: Opacity(
+                                    opacity: 0.92,
+                                    child: cardWidget,
+                                  ),
+                                ),
+                              ),
+                              childWhenDragging: Opacity(
+                                opacity: 0.35,
+                                child: cardWidget,
+                              ),
+                              child: cardWidget,
+                            );
+                          },
+                        );
+                      }),
                     );
                   },
                 ),
@@ -602,133 +657,184 @@ class _VendorDashboardPageState extends State<VendorDashboardPage> {
   }
 }
 
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({
-    required this.title,
+class _JumpableGradientKpiCard extends StatefulWidget {
+  const _JumpableGradientKpiCard({
+    required this.label,
     required this.value,
     required this.subtitle,
     required this.icon,
     required this.gradientColors,
+    this.isDropTarget = false,
     this.onTap,
   });
 
-  final String title;
+  final String label;
   final String value;
   final String subtitle;
   final IconData icon;
   final List<Color> gradientColors;
+  final bool isDropTarget;
   final VoidCallback? onTap;
+
+  @override
+  State<_JumpableGradientKpiCard> createState() =>
+      _JumpableGradientKpiCardState();
+}
+
+class _JumpableGradientKpiCardState extends State<_JumpableGradientKpiCard> {
+  bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final baseColor = gradientColors.first;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: gradientColors,
-            ),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: baseColor.withValues(alpha: 0.28),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
-              ),
-            ],
+    final baseColor = widget.gradientColors.first;
+
+    return MouseRegion(
+      cursor: widget.onTap != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.grab,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Listener(
+        onPointerDown: (_) => setState(() => _pressed = true),
+        onPointerUp: (_) => setState(() => _pressed = false),
+        onPointerCancel: (_) => setState(() => _pressed = false),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutBack,
+          transform: Matrix4.translationValues(
+            0,
+            _pressed ? 1 : (_hovered || widget.isDropTarget ? -6 : 0),
+            0,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            children: [
-              Positioned(
-                right: -18,
-                top: -18,
-                child: Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white.withValues(alpha: 0.12),
-                  ),
+          child: AnimatedScale(
+            scale: _pressed ? 0.97 : (_hovered ? 1.02 : 1.0),
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOutCubic,
+            child: Container(
+              height: 146,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: widget.gradientColors,
                 ),
-              ),
-              Positioned(
-                right: 14,
-                bottom: -24,
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: widget.isDropTarget
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: _hovered ? 0.55 : 0.2),
+                  width: widget.isDropTarget ? 2.2 : 1.2,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: baseColor.withValues(alpha: _hovered ? 0.42 : 0.24),
+                    blurRadius: _hovered ? 24 : 14,
+                    offset: Offset(0, _hovered ? 12 : 6),
+                  ),
+                ],
               ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: widget.onTap,
+                  splashColor: Colors.white.withValues(alpha: 0.16),
+                  highlightColor: Colors.white.withValues(alpha: 0.08),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        right: -18,
+                        top: -18,
+                        child: Container(
+                          width: 92,
+                          height: 92,
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.22),
-                            borderRadius: BorderRadius.circular(12),
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.12),
                           ),
-                          child: Icon(icon, color: Colors.white, size: 20),
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            title,
-                            style: textTheme.labelLarge?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.92),
-                              fontWeight: FontWeight.w700,
+                      ),
+                      Positioned(
+                        right: 16,
+                        bottom: -24,
+                        child: Container(
+                          width: 58,
+                          height: 58,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(15),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(7),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    widget.icon,
+                                    color: Colors.white,
+                                    size: 19,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    widget.label,
+                                    style: textTheme.labelLarge?.copyWith(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.94,
+                                      ),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.drag_indicator_rounded,
+                                  size: 16,
+                                  color: Colors.white.withValues(alpha: 0.72),
+                                ),
+                              ],
                             ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                            Text(
+                              widget.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.headlineMedium?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            Text(
+                              widget.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: Colors.white.withValues(alpha: 0.88),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ),
-                        if (onTap != null)
-                          Icon(
-                            Icons.arrow_forward_ios_rounded,
-                            size: 13,
-                            color: Colors.white.withValues(alpha: 0.75),
-                          ),
-                      ],
-                    ),
-                    Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.headlineMedium?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
                       ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.85),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),

@@ -131,6 +131,23 @@ Order.init(
       allowNull: true,
       field: 'rejection_reason',
     },
+    estimatedPrepMinutes: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 10,
+      field: 'estimated_prep_minutes',
+    },
+    extraPrepMinutes: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
+      field: 'extra_prep_minutes',
+    },
+    estimatedReadyAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      field: 'estimated_ready_at',
+    },
     createdAt: {
       type: DataTypes.DATE,
       allowNull: false,
